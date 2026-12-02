@@ -10,6 +10,7 @@ import GenerationChart from "@/components/charts/GenerationChart";
 import PowerConversionChart from "@/components/charts/PowerConversionChart";
 import { StringCurrentChart, StringPowerBar } from "@/components/charts/StringCharts";
 import TrendChart from "@/components/charts/TrendChart";
+import InverterControl from "@/components/InverterControl";
 import KpiCard from "@/components/KpiCard";
 import ParameterPanels from "@/components/ParameterPanels";
 import ReadingsTable from "@/components/ReadingsTable";
@@ -220,6 +221,15 @@ export default function DeviceDetailPage({ unitId = null }) {
             <UnitTable deviceId={id} data={unitsQuery.data} isLoading={unitsQuery.isLoading} />
           </Card>
         )}
+
+        {/* Renders nothing for non-staff. On the logger view it lists every
+            reported unit; on a unit page it controls just that one. */}
+        <InverterControl
+          deviceId={id}
+          serial={device?.serial_number}
+          units={units}
+          unitId={unitId}
+        />
 
         <ParameterPanels reading={latest} />
 

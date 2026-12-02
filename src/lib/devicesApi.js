@@ -1,4 +1,4 @@
-import { getData, getList } from "./api";
+import { getData, getList, postData } from "./api";
 
 // One module holding every backend path the app uses. Pages call these instead
 // of writing URLs inline, so an endpoint rename is a one-line change here.
@@ -73,6 +73,18 @@ export const fetchMonthlyEnergy = (id, year, month) =>
 
 export const fetchYearlyEnergy = (id, year) =>
   getData(`/devices/devices/${id}/yearly_energy/${qs({ year })}`);
+
+// ---- Remote inverter control ----
+// Physically starts / stops plant equipment. `confirm: true` is required by the
+// backend so a stray request body can never operate an inverter; only call this
+// from an explicit, user-confirmed action.
+export const sendInverterCommand = (deviceId, unitId, cmd) =>
+  postData(`/devices/devices/${deviceId}/units/${unitId}/command/`, { cmd, confirm: true });
+
+export const fetchInverterCommands = (deviceId, unitId, limit = 10) =>
+  getData(
+    `/devices/devices/${deviceId}/commands/${qs({ unit_id: unitId ?? undefined, limit })}`
+  );
 
 // ---- Ops ----
 export const fetchMqttHealth = () => getData("/devices/mqtt/health/");

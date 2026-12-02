@@ -22,6 +22,7 @@ export const queryKeys = {
     faults: (limit) => ["devices", "faults", limit ?? 300],
     units: (id) => ["devices", "units", String(id)],
     siteSummary: (id) => ["devices", "site-summary", String(id)],
+    commands: (id, unitId) => ["devices", "commands", String(id), unitId ?? "all"],
   },
   readings: (params) => ["readings", params ?? {}],
   aggregates: (params) => ["aggregates", params ?? {}],
