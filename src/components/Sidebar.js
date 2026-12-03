@@ -11,7 +11,6 @@ import {
   Settings,
 } from "lucide-react";
 
-import { useShell } from "@/components/ShellContext";
 import { clearSession } from "@/lib/auth";
 import { showSuccess } from "@/lib/toast";
 
@@ -26,7 +25,6 @@ const NAV = [
 export default function Sidebar({ onNavigate }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { connected } = useShell();
 
   const handleLogout = () => {
     clearSession();
@@ -79,22 +77,6 @@ export default function Sidebar({ onNavigate }) {
       </nav>
 
       <div className="relative border-t border-white/10 px-3 py-4">
-        {/* Link status in the rail as well as the topbar: on a wall display the
-            header is often the first thing scrolled out of sight. */}
-        <div className="mb-3 flex items-center justify-between px-3">
-          <span className="hud-label">Link</span>
-          <span
-            className={`inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide ${
-              connected ? "text-green-400" : "text-slate-500"
-            }`}
-          >
-            <span
-              className={`status-dot h-1.5 w-1.5 ${connected ? "status-dot-live bg-green-400" : "bg-slate-500"}`}
-            />
-            {connected ? "Online" : "Polling"}
-          </span>
-        </div>
-
         <button
           type="button"
           onClick={handleLogout}

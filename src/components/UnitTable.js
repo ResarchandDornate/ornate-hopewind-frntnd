@@ -28,7 +28,7 @@ const fmt = (value, digits = 0) =>
 const kw = (watts) =>
   watts === null || watts === undefined ? "—" : `${(Number(watts) / 1000).toFixed(1)} kW`;
 
-function unitStatus(unit) {
+export function unitStatus(unit) {
   // A unit with no reading at all is not "offline" — nothing has ever been
   // heard from it, which is a different problem and worth showing differently.
   if (!unit.latest) return "unknown";
