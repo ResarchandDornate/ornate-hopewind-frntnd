@@ -375,6 +375,13 @@ export default function DeviceDetailPage({ unitId = null }) {
           <Card title="Device details" className="lg:col-span-1">
             <dl className="space-y-3 text-sm">
               <Detail label="Serial number" value={device?.serial_number} mono />
+              {/* The device record carries the IMEI when it is registered;
+                  otherwise MNRE loggers send it in every reading's metrics. */}
+              <Detail
+                label="IMEI"
+                value={device?.imei ?? latest?.imei ?? latest?.metrics?.IMEI ?? latest?.metrics?.imei}
+                mono
+              />
               <Detail label="Type" value={device?.device_type} />
               <Detail label="Model" value={device?.model} />
               <Detail label="Manufacturer" value={device?.manufacturer?.company_name} />

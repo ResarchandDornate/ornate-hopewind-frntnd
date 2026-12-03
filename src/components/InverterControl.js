@@ -128,7 +128,7 @@ export default function InverterControl({ deviceId, serial, units = [], unitId =
 
   const historyQuery = useQuery({
     queryKey: queryKeys.devices.commands(deviceId, unitId),
-    queryFn: () => fetchInverterCommands(deviceId, unitId, 10),
+    queryFn: () => fetchInverterCommands(deviceId, unitId, 50),
     enabled: Boolean(deviceId) && isStaff,
     // Poll quickly only while a command is waiting for the logger's reply.
     refetchInterval: (query) =>
@@ -209,7 +209,7 @@ export default function InverterControl({ deviceId, serial, units = [], unitId =
             {historyQuery.isError ? "Could not load command history." : "No commands sent yet."}
           </p>
         ) : (
-          <div className="overflow-x-auto">
+          <div className="scrollbar-thin max-h-56 overflow-auto pr-1">
             <table className="min-w-full text-xs">
               <tbody className="divide-y divide-slate-100">
                 {history.map((c) => (

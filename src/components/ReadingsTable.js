@@ -190,10 +190,10 @@ export default function ReadingsTable({ deviceId, unitId = null, serialNumber = 
               type="button"
               onClick={() => toggle(group.key)}
               aria-pressed={shows(group.key)}
-              className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
+              className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
                 shows(group.key)
-                  ? "bg-orange-500 text-white"
-                  : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                  ? "border-orange-500 bg-orange-500 text-white shadow-sm"
+                  : "border-(--border-solid) bg-(--surface-solid) text-slate-800 hover:border-orange-400 hover:text-orange-600"
               }`}
             >
               {group.label}
@@ -203,9 +203,9 @@ export default function ReadingsTable({ deviceId, unitId = null, serialNumber = 
             type="button"
             onClick={exportCsv}
             disabled={exporting || total === 0}
-            className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-600 transition hover:bg-slate-200 disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-(--border-solid) bg-(--surface-solid) px-3 py-1.5 text-xs font-semibold text-slate-800 transition hover:border-orange-400 hover:text-orange-600 disabled:cursor-not-allowed disabled:opacity-60"
           >
-            <Download size={12} />
+            <Download size={13} />
             {exporting ? "Preparing…" : "CSV"}
           </button>
         </div>

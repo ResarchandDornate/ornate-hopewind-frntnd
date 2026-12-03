@@ -7,6 +7,7 @@ import { ArrowUpRight, BarChart3, Cpu, Gauge } from "lucide-react";
 import DeviceComparisonChart from "@/components/charts/DeviceComparisonChart";
 import GenerationChart from "@/components/charts/GenerationChart";
 import GenerationHeatmap from "@/components/charts/GenerationHeatmap";
+import DeviceAnalytics from "@/components/DeviceAnalytics";
 import KpiCard from "@/components/KpiCard";
 import { useShell } from "@/components/ShellContext";
 import StatusBadge from "@/components/StatusBadge";
@@ -28,6 +29,8 @@ export default function AnalyticsPage() {
   const { connected, lastMessageAt, openNav } = useShell();
   const [range, setRange] = useState("7d");
   const [deviceId, setDeviceId] = useState("");
+  // Page-level pick: empty shows the fleet view only.
+  const [focusId, setFocusId] = useState("");
 
   const devicesQuery = useDevices();
   const generationQuery = useGeneration(range, deviceId || undefined);
@@ -51,6 +54,7 @@ export default function AnalyticsPage() {
   // what makes this table worth reading.
   const ranked = [...perDevice].sort((a, b) => (b.energy_kwh ?? 0) - (a.energy_kwh ?? 0));
   const best = ranked[0];
+  const focused = perDevice.find((device) => String(device.device_id) === focusId);
 
   return (
     <>
@@ -63,6 +67,27 @@ export default function AnalyticsPage() {
       />
 
       <PageBody>
+        <div className="flex flex-wrap items-center gap-3">
+          <label htmlFor="analytics-device" className="hud-label">
+            Device
+          </label>
+          <select
+            id="analytics-device"
+            value={focusId}
+            onChange={(event) => setFocusId(event.target.value)}
+            className="min-w-56 rounded-lg border border-(--border-solid) bg-(--surface-solid) px-3 py-2 text-sm font-semibold text-slate-900 outline-none focus:border-orange-400"
+          >
+            <option value="">All devices</option>
+            {(devicesQuery.data ?? []).map((device) => (
+              <option key={device.id} value={device.id}>
+                {device.name}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {focusId && <DeviceAnalytics deviceId={focusId} lifetimeKwh={focused?.energy_kwh} />}
+
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <KpiCard
             label="Lifetime Energy"
