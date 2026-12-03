@@ -23,6 +23,7 @@ export const queryKeys = {
     units: (id) => ["devices", "units", String(id)],
     siteSummary: (id) => ["devices", "site-summary", String(id)],
     commands: (id, unitId) => ["devices", "commands", String(id), unitId ?? "all"],
+    meter: (id, range) => ["devices", "meter", String(id), range],
   },
   readings: (params) => ["readings", params ?? {}],
   aggregates: (params) => ["aggregates", params ?? {}],

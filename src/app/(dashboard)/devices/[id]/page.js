@@ -12,6 +12,7 @@ import { StringCurrentChart, StringPowerBar } from "@/components/charts/StringCh
 import TrendChart from "@/components/charts/TrendChart";
 import InverterControl from "@/components/InverterControl";
 import KpiCard from "@/components/KpiCard";
+import MeterPanel from "@/components/MeterPanel";
 import ParameterPanels from "@/components/ParameterPanels";
 import ReadingsTable from "@/components/ReadingsTable";
 import UnitTable from "@/components/UnitTable";
@@ -230,6 +231,10 @@ export default function DeviceDetailPage({ unitId = null }) {
           units={units}
           unitId={unitId}
         />
+
+        {/* The RS485 energy meter is a second, parallel stream on the same
+            datalogger. It belongs to the logger, not to one inverter. */}
+        {unitId == null && <MeterPanel deviceId={id} range={range} />}
 
         <ParameterPanels reading={latest} />
 

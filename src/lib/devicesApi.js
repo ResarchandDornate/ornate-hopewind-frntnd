@@ -74,6 +74,10 @@ export const fetchMonthlyEnergy = (id, year, month) =>
 export const fetchYearlyEnergy = (id, year) =>
   getData(`/devices/devices/${id}/yearly_energy/${qs({ year })}`);
 
+// ---- Energy meter (RS485) — runs in parallel with the inverter stream ----
+export const fetchMeter = (deviceId, range = "24h") =>
+  getData(`/devices/devices/${deviceId}/meter/${qs({ range })}`);
+
 // ---- Remote inverter control ----
 // Physically starts / stops plant equipment. `confirm: true` is required by the
 // backend so a stray request body can never operate an inverter; only call this
