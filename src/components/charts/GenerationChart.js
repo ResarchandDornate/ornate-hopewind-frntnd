@@ -16,7 +16,7 @@ import {
 import { format } from "date-fns";
 
 import { EmptyState } from "@/components/ui";
-import { CHROME } from "@/lib/chartTheme";
+import { CHROME, axisProps, gridProps, tooltipProps as sharedTooltipProps } from "@/lib/chartTheme";
 import { formatBucketLabel, formatEnergy, formatPower } from "@/lib/format";
 import ChartTooltip from "@/components/charts/ChartTooltip";
 
@@ -76,6 +76,34 @@ function formatAxisTime(value, stepMs) {
  * Short windows are a power curve (continuous quantity → area); wider windows
  * use daily energy totals (discrete amount per day → bars).
  */
+/**
+ * Insert a null point inside every long stretch with no readings.
+ *
+ * Points only exist where the device reported, so a logger that went quiet at
+ * 12:30 and came back at 17:30 left two points five hours apart, and the area
+ * joined them with a straight slope - a ramp that never happened. A null in
+ * between makes the chart (connectNulls={false}) leave that stretch blank.
+ *
+ * "Long" is relative to the series' own cadence: five times its typical
+ * spacing, and never under 15 minutes, so hourly buckets are not broken up.
+ */
+function breakGaps(points) {
+  if (points.length < 3) return points;
+  const steps = [];
+  for (let i = 1; i < points.length; i++) steps.push(points[i].t - points[i - 1].t);
+  const typical = [...steps].sort((a, b) => a - b)[Math.floor(steps.length / 2)];
+  const limit = Math.max(typical * 5, 15 * 60_000);
+
+  const out = [points[0]];
+  for (let i = 1; i < points.length; i++) {
+    if (points[i].t - points[i - 1].t > limit) {
+      out.push({ t: points[i - 1].t + 1, time: null, label: "", power: null, energy: 0 });
+    }
+    out.push(points[i]);
+  }
+  return out;
+}
+
 export default function GenerationChart({ points = [], bucket = "hour", range = "24h", height = 320 }) {
   const showEnergy = bucket === "day";
   const containerRef = useRef(null);
@@ -178,12 +206,21 @@ export default function GenerationChart({ points = [], bucket = "hour", range = 
   // A one-day generation chart is a daylight view: discard the previous
   // evening's points so the night does not occupy the x-axis or connect into
   // the morning trace. The 5:30 AM boundary itself is still shown.
-  const visibleData = useMemo(
-    () => timeAxis?.daytimeView
+  const visibleData = useMemo(() => {
+    const kept = timeAxis?.daytimeView
       ? data.filter((point) => point.t >= timeAxis.domain[0])
-      : data,
-    [data, timeAxis]
+      : data;
+    return breakGaps(kept);
+  }, [data, timeAxis]);
+  // Every view except the 1-day daylight one uses the same axis as the other
+  // device charts: readings evenly spaced and labelled with their HH:mm, so
+  // night and outages are squeezed out and the curves line up with each other.
+  const indexAxis = !showEnergy && !timeAxis?.daytimeView;
+  const indexData = useMemo(
+    () => data.map((point) => ({ ...point, label: formatBucketLabel(point.time, "minute") })),
+    [data]
   );
+
   if (!data.length) {
     return (
       <EmptyState
@@ -217,7 +254,7 @@ export default function GenerationChart({ points = [], bucket = "hour", range = 
   // bounds Recharts computed for the chart (CHART_MARGIN + Y_AXIS_WIDTH), then
   // reads the interpolated power at that instant off the already-drawn curve.
   const handleHover = (event) => {
-    if (showEnergy || !timeAxis || !containerRef.current) return;
+    if (showEnergy || indexAxis || !timeAxis || !containerRef.current) return;
     const rect = containerRef.current.getBoundingClientRect();
     const point = event.touches?.[0] ?? event;
     const x = point.clientX - rect.left;
@@ -225,8 +262,9 @@ export default function GenerationChart({ points = [], bucket = "hour", range = 
     if (plotWidth <= 0) return;
     const fraction = Math.min(1, Math.max(0, (x - Y_AXIS_WIDTH) / plotWidth));
     const t = timeAxis.domain[0] + fraction * (timeAxis.domain[1] - timeAxis.domain[0]);
-    if (range === "3d" && visibleData.length) {
-      const nearest = visibleData.reduce((best, point) =>
+    const reported = visibleData.filter((point) => point.power != null);
+    if (range === "3d" && reported.length) {
+      const nearest = reported.reduce((best, point) =>
         Math.abs(point.t - t) < Math.abs(best.t - t) ? point : best
       );
       const nearestFraction = (nearest.t - timeAxis.domain[0]) /
@@ -250,7 +288,34 @@ export default function GenerationChart({ points = [], bucket = "hour", range = 
       onTouchEnd={clearHover}
     >
       <ResponsiveContainer width="100%" height={height}>
-        {showEnergy && !energyLineView ? (
+        {indexAxis ? (
+          <AreaChart data={indexData} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
+            <defs>
+              <linearGradient id="powerFillIndex" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#f97316" stopOpacity={0.3} />
+                <stop offset="100%" stopColor="#f97316" stopOpacity={0.02} />
+              </linearGradient>
+            </defs>
+            <CartesianGrid strokeDasharray="0" {...gridProps} />
+            <XAxis dataKey="label" {...axisProps} minTickGap={32} />
+            <YAxis {...axisProps} width={64} tickFormatter={(value) => formatPower(value)} />
+            <Tooltip
+              {...sharedTooltipProps}
+              content={<ChartTooltip accent="#f97316" />}
+              formatter={(value) => [formatPower(value), "Power"]}
+            />
+            <Area
+              type="monotone"
+              dataKey="power"
+              name="Power"
+              stroke="#f97316"
+              strokeWidth={2}
+              fill="url(#powerFillIndex)"
+              connectNulls={false}
+              isAnimationActive={false}
+            />
+          </AreaChart>
+        ) : showEnergy ? (
           <BarChart data={data} margin={CHART_MARGIN}>
             <CartesianGrid strokeDasharray="3 3" stroke={CHROME.grid} vertical={false} />
             <XAxis dataKey="label" tick={axisStyle} tickLine={false} axisLine={false} minTickGap={16} />
@@ -330,7 +395,7 @@ export default function GenerationChart({ points = [], bucket = "hour", range = 
         )}
       </ResponsiveContainer>
 
-      {!showEnergy && hover && (
+      {!showEnergy && !indexAxis && hover && (
         <>
           <div
             aria-hidden
