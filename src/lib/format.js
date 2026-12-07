@@ -81,6 +81,6 @@ export function formatBucketLabel(value, bucket) {
   const date = toDate(value);
   if (!date || Number.isNaN(date.getTime())) return "";
   if (bucket === "day") return format(date, "dd MMM");
-  if (bucket === "hour") return format(date, "dd MMM HH:00");
-  return format(date, "HH:mm");
+  if (bucket === "hour") return format(date, "dd MMM h:00 a");
+  return format(date, "dd MMM h:mm a");
 }

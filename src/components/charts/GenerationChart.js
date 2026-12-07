@@ -65,9 +65,7 @@ function formatAxisTime(value, stepMs) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "";
   if (stepMs && stepMs >= 24 * 3600_000) return format(date, "dd MMM");
-  if (stepMs === 3600_000 && date.getMinutes() === 30) return format(date, "h:mm a");
-  if (date.getHours() === 0 && date.getMinutes() === 0) return format(date, "dd MMM");
-  return format(date, "h:mm a");
+  return format(date, "dd MMM h:mm a");
 }
 
 /**
