@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Database, KeyRound, Radio, User } from "lucide-react";
 
 import { useShell } from "@/components/ShellContext";
@@ -9,7 +9,7 @@ import { ThemePicker } from "@/components/ThemeToggle";
 import Topbar from "@/components/Topbar";
 import { Card, PageBody } from "@/components/ui";
 import { postData } from "@/lib/api";
-import { fetchDbHealth, fetchMe, fetchMqttHealth } from "@/lib/devicesApi";
+import { fetchDbHealth, fetchDevices, fetchMe, fetchMqttHealth, updateDevice } from "@/lib/devicesApi";
 import { formatLastSeen } from "@/lib/deviceStatus";
 import { queryKeys } from "@/lib/queryKeys";
 import { showApiError, showError, showSuccess } from "@/lib/toast";
@@ -102,6 +102,8 @@ export default function SettingsPage() {
           </Card>
         </div>
 
+        <DeviceNameCard />
+
         <Card title="Appearance" subtitle="Applies to this browser only">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="min-w-0">
@@ -118,6 +120,86 @@ export default function SettingsPage() {
         <ChangePasswordCard />
       </PageBody>
     </>
+  );
+}
+
+function DeviceNameCard() {
+  const queryClient = useQueryClient();
+  const [deviceId, setDeviceId] = useState("");
+  const [name, setName] = useState("");
+  const devicesQuery = useQuery({
+    queryKey: queryKeys.devices.list(),
+    queryFn: () => fetchDevices(),
+  });
+  const devices = devicesQuery.data ?? [];
+  const selectedDevice = devices.find((device) => String(device.id) === deviceId);
+  const renameMutation = useMutation({
+    mutationFn: () => updateDevice(deviceId, { name: name.trim() }),
+    onSuccess: async () => {
+      showSuccess("Device name updated");
+      await queryClient.invalidateQueries({ queryKey: queryKeys.devices.all });
+      await queryClient.invalidateQueries({ queryKey: ["comparison"] });
+    },
+    onError: (error) => showApiError(error, "Could not update the device name."),
+  });
+
+  const inputClass =
+    "w-full rounded-lg border border-(--border-solid) bg-(--surface-solid) px-4 py-2.5 text-sm text-slate-900 outline-none focus:border-orange-400";
+
+  return (
+    <Card title="Device names" subtitle="Choose a device and edit the name shown across the portal">
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (selectedDevice && name.trim()) renameMutation.mutate();
+        }}
+        className="grid max-w-xl gap-3 sm:grid-cols-2"
+      >
+        <div>
+          <label className="mb-1.5 block text-xs font-semibold text-slate-600" htmlFor="rename-device">
+            Device
+          </label>
+          <select
+            id="rename-device"
+            value={deviceId}
+            onChange={(event) => {
+              const nextId = event.target.value;
+              setDeviceId(nextId);
+              setName(devices.find((device) => String(device.id) === nextId)?.name ?? "");
+            }}
+            className={inputClass}
+            disabled={devicesQuery.isLoading || devices.length === 0}
+          >
+            <option value="">{devicesQuery.isLoading ? "Loading devices…" : "Select a device"}</option>
+            {devices.map((device) => (
+              <option key={device.id} value={device.id}>{device.name}</option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label className="mb-1.5 block text-xs font-semibold text-slate-600" htmlFor="device-name">
+            Device name
+          </label>
+          <input
+            id="device-name"
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+            className={inputClass}
+            disabled={!selectedDevice}
+            maxLength={120}
+          />
+        </div>
+        <div className="sm:col-span-2">
+          <button
+            type="submit"
+            disabled={!selectedDevice || !name.trim() || name.trim() === selectedDevice.name || renameMutation.isPending}
+            className="rounded-xl bg-solid px-5 py-2.5 text-sm font-semibold text-on-solid transition hover:opacity-90 disabled:opacity-50"
+          >
+            {renameMutation.isPending ? "Saving…" : "Save device name"}
+          </button>
+        </div>
+      </form>
+    </Card>
   );
 }
 

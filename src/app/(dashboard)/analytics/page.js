@@ -27,6 +27,7 @@ import { queryKeys } from "@/lib/queryKeys";
 
 const RANGES = [
   { value: "24h", label: "24 hours" },
+  { value: "3d", label: "3 days" },
   { value: "7d", label: "7 days" },
   { value: "30d", label: "30 days" },
   { value: "1y", label: "1 year" },

@@ -1,4 +1,4 @@
-import { getData, getList, postData } from "./api";
+import { getData, getList, patchData, postData } from "./api";
 
 // One module holding every backend path the app uses. Pages call these instead
 // of writing URLs inline, so an endpoint rename is a one-line change here.
@@ -40,6 +40,8 @@ export const fetchComparison = (range = "7d") =>
 export const fetchDevices = (params) => getList(`/devices/devices/${qs(params)}`);
 
 export const fetchDevice = (id) => getData(`/devices/devices/${id}/`);
+
+export const updateDevice = (id, data) => patchData(`/devices/devices/${id}/`, data);
 
 export const fetchDeviceStatus = (id) => getData(`/devices/devices/${id}/status/`);
 

@@ -24,6 +24,7 @@ const PERIODS = [
 const RANGES = [
   { value: "1h", label: "Last 1 hour" },
   { value: "24h", label: "Last 24h" },
+  { value: "3d", label: "Last 3 days" },
   { value: "7d", label: "Last 7 days" },
   { value: "30d", label: "Last 30 days" },
 ];
