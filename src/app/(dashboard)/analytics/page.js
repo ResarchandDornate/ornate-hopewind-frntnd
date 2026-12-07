@@ -22,6 +22,7 @@ import {
 } from "@/components/ui";
 import { useComparison, useDevices, useGeneration } from "@/hooks/useDevices";
 import { fetchAggregates, fetchUserSummary } from "@/lib/devicesApi";
+import { computeStatus } from "@/lib/deviceStatus";
 import { formatEnergy } from "@/lib/format";
 import { queryKeys } from "@/lib/queryKeys";
 
@@ -247,7 +248,13 @@ export default function AnalyticsPage() {
                           {device.serial_number}
                         </td>
                         <td className="px-5 py-3">
-                          <StatusBadge status={device.status || "unknown"} />
+                          <StatusBadge
+                            status={computeStatus(
+                              (devicesQuery.data ?? []).find(
+                                (row) => String(row.id) === String(device.device_id)
+                              )
+                            )}
+                          />
                         </td>
                         <td className="px-5 py-3 tabular-nums text-slate-700">
                           {formatEnergy(device.energy_kwh)}

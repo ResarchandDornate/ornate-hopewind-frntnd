@@ -36,17 +36,17 @@ export function isReporting(status) {
   return status === "live" || status === "recovering" || status === "unsynced";
 }
 
+// THE status rule, used on every page: Online ("live") when data arrived in the
+// last 20 minutes, otherwise Offline. No other states are shown.
+export const OFFLINE_AFTER_MS = 20 * 60 * 1000;
+
+export function statusFromLastSeen(lastSeen, now = Date.now()) {
+  const t = lastSeen ? new Date(lastSeen).getTime() : NaN;
+  return Number.isFinite(t) && now - t < OFFLINE_AFTER_MS ? "live" : "offline";
+}
+
 export function computeStatus(device, reading) {
-  // A fault outranks everything else on the dashboard: it is the thing the
-  // operator has to act on.
-  if (hasActiveFault(reading ?? device)) return "fault";
-
-  const status = device?.status ?? device?.live_status;
-  if (status) return status;
-
-  if (device?.is_online === true) return "live";
-  if (device?.is_online === false) return "offline";
-  return "unknown";
+  return statusFromLastSeen(device?.last_heard_at || device?.last_seen || reading?.timestamp);
 }
 
 export function isLive(device, reading) {

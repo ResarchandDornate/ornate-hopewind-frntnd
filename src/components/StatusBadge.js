@@ -8,7 +8,7 @@
 const STATUS_MAP = {
   live: {
     dot: "bg-green-500", text: "text-green-700", bg: "bg-green-50",
-    ring: "ring-green-100", label: "Live", live: true,
+    ring: "ring-green-100", label: "Online", live: true,
   },
   // Recovering: the device reconnected and is replaying its offline backlog.
   recovering: {

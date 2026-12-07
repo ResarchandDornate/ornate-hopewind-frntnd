@@ -41,6 +41,10 @@ export default function DashboardPage() {
 
   const overview = overviewQuery.data;
   const livePower = splitPower(overview?.live_power_w);
+  // Counted from the same 20-minute rule as every status badge, not the
+  // backend's own breakdown, so the numbers match the table below.
+  const onlineCount = fleet.filter((device) => device.status === "live").length;
+  const statusBreakdown = { live: onlineCount, offline: fleet.length - onlineCount };
 
   return (
     <>
@@ -56,12 +60,10 @@ export default function DashboardPage() {
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
           <KpiCard
             label="Devices Online"
-            value={
-              overview ? `${overview.devices_online}/${overview.devices_total}` : "—"
-            }
+            value={fleet.length ? `${onlineCount}/${fleet.length}` : "—"}
             icon={Activity}
             accent="green"
-            loading={overviewQuery.isLoading}
+            loading={fleetLoading}
           />
           <KpiCard
             label="Live Power"
@@ -137,10 +139,10 @@ export default function DashboardPage() {
           </Card>
 
           <Card title="Fleet status" subtitle="Current state of every device">
-            {overviewQuery.isLoading ? (
+            {fleetLoading ? (
               <LoadingBlock label="Loading…" className="h-56" />
             ) : (
-              <StatusDonut breakdown={overview?.status_breakdown} />
+              <StatusDonut breakdown={statusBreakdown} />
             )}
           </Card>
         </div>

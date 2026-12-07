@@ -8,10 +8,11 @@ import { useShell } from "@/components/ShellContext";
 import Topbar from "@/components/Topbar";
 import { Card, ErrorState, PageBody, SegmentedControl } from "@/components/ui";
 import { useDeviceFleet } from "@/hooks/useDevices";
+import { hasActiveFault } from "@/lib/deviceStatus";
 
 const FILTERS = [
   { value: "all", label: "All" },
-  { value: "live", label: "Live" },
+  { value: "live", label: "Online" },
   { value: "offline", label: "Offline" },
   { value: "fault", label: "Faulted" },
 ];
@@ -26,13 +27,11 @@ export default function DevicesPage() {
   const visible = useMemo(() => {
     const needle = search.trim().toLowerCase();
     return fleet.filter((device) => {
-      // "Live" deliberately includes recovering/unsynced devices: from an
-      // operator's point of view those are still talking to us.
-      if (filter === "live" && !["live", "recovering", "unsynced"].includes(device.status)) {
+      if (filter === "live" && device.status !== "live") {
         return false;
       }
       if (filter === "offline" && device.status !== "offline") return false;
-      if (filter === "fault" && device.status !== "fault") return false;
+      if (filter === "fault" && !(hasActiveFault(device.reading) || device.hwFault)) return false;
 
       if (!needle) return true;
       return [device.name, device.serial_number, device.city, device.model]

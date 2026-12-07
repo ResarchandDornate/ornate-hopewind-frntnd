@@ -7,13 +7,17 @@ import { useShell } from "@/components/ShellContext";
 import StatusBadge from "@/components/StatusBadge";
 import Topbar from "@/components/Topbar";
 import { Card, EmptyState, ErrorState, LoadingBlock, PageBody } from "@/components/ui";
-import { useFaults } from "@/hooks/useDevices";
-import { formatFaultBitmask } from "@/lib/deviceStatus";
+import { useDevices, useFaults } from "@/hooks/useDevices";
+import { computeStatus, formatFaultBitmask } from "@/lib/deviceStatus";
 import { formatDateTime } from "@/lib/format";
 
 export default function FaultsPage() {
   const { connected, lastMessageAt, openNav } = useShell();
   const { data, isLoading, isError, error, refetch } = useFaults(500);
+  // Device status from the same 20-minute rule used everywhere else.
+  const devicesQuery = useDevices();
+  const statusOf = (deviceId) =>
+    computeStatus((devicesQuery.data ?? []).find((row) => String(row.id) === String(deviceId)));
 
   const live = data?.live ?? [];
   const history = data?.history ?? [];
@@ -69,7 +73,7 @@ export default function FaultsPage() {
                     <span className="rounded-md border border-(--border-solid) bg-(--surface-solid) px-2 py-1 font-mono text-xs font-semibold text-red-600">
                       {fault.hw_fault ? "HW FAULT" : formatFaultBitmask(fault.fault_bitmask)}
                     </span>
-                    <StatusBadge status={fault.status} />
+                    <StatusBadge status={statusOf(fault.device_id)} />
                   </div>
                 </li>
               ))}

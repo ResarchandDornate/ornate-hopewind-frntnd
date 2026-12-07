@@ -4,6 +4,7 @@ import Link from "next/link";
 import { AlertTriangle, ChevronRight } from "lucide-react";
 
 import StatusBadge from "@/components/StatusBadge";
+import { statusFromLastSeen } from "@/lib/deviceStatus";
 import { EmptyState, LoadingBlock } from "@/components/ui";
 
 /**
@@ -28,13 +29,9 @@ const fmt = (value, digits = 0) =>
 const kw = (watts) =>
   watts === null || watts === undefined ? "—" : `${(Number(watts) / 1000).toFixed(1)} kW`;
 
+// Same 20-minute rule as every other status in the app.
 export function unitStatus(unit) {
-  // A unit with no reading at all is not "offline" — nothing has ever been
-  // heard from it, which is a different problem and worth showing differently.
-  if (!unit.latest) return "unknown";
-  if (unit.latest.hw_fault) return "fault";
-  if (unit.latest.queued_offline) return "recovering";
-  return unit.is_online ? "live" : "offline";
+  return statusFromLastSeen(unit.latest?.timestamp);
 }
 
 export default function UnitTable({ deviceId, data, isLoading }) {

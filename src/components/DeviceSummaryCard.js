@@ -7,11 +7,9 @@ import { Router } from "lucide-react";
 import { useDeviceUnits } from "@/hooks/useDevices";
 import { fetchMeter } from "@/lib/devicesApi";
 import { formatDateTime } from "@/lib/format";
-import { formatLastSeen } from "@/lib/deviceStatus";
+import { OFFLINE_AFTER_MS, formatLastSeen } from "@/lib/deviceStatus";
 import { queryKeys } from "@/lib/queryKeys";
 
-// No data for this long and the device counts as down.
-const NO_DATA_MS = 20 * 60 * 1000;
 
 const LIGHTS = {
   online: {
@@ -77,7 +75,7 @@ export function StatusLights({ lastSeen }) {
   }, [open]);
 
   const seenAt = lastSeen ? new Date(lastSeen).getTime() : NaN;
-  const stale = !Number.isFinite(seenAt) || now - seenAt >= NO_DATA_MS;
+  const stale = !Number.isFinite(seenAt) || now - seenAt >= OFFLINE_AFTER_MS;
   const state = stale ? "offline" : "online";
   const light = LIGHTS[state];
 

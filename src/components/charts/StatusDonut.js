@@ -16,10 +16,10 @@ import ChartTooltip from "@/components/charts/ChartTooltip";
  * and count beside it so the reading never depends on colour alone.
  */
 const ORDER = [
-  { key: "live", label: "Live", hint: "Reporting current data" },
+  { key: "live", label: "Online", hint: "Data in the last 20 minutes" },
   { key: "recovering", label: "Recovering", hint: "Replaying offline backlog" },
   { key: "unsynced", label: "Unsynced", hint: "Reporting, but clock not synced" },
-  { key: "offline", label: "Offline", hint: "Nothing received in the window" },
+  { key: "offline", label: "Offline", hint: "No data for 20 minutes or more" },
 ];
 
 export default function StatusDonut({ breakdown, height = 220 }) {
