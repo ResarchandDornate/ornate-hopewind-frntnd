@@ -11,7 +11,12 @@ export const queryKeys = {
     // would serve the previous unit's cached curve under the new heading.
     inverterId ?? "all",
   ],
-  energySummary: (period, deviceId) => ["energy-summary", period, deviceId ?? "all"],
+  energySummary: (period, deviceId, inverterId) => [
+    "energy-summary",
+    period,
+    deviceId ?? "all",
+    inverterId ?? "all",
+  ],
   comparison: (range) => ["comparison", range],
   devices: {
     all: ["devices"],

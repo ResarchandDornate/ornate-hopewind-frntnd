@@ -39,10 +39,10 @@ export function useGeneration(range = "24h", deviceId, inverterId = null) {
   });
 }
 
-export function useEnergySummary(period = "day", deviceId) {
+export function useEnergySummary(period = "day", deviceId, inverterId = null) {
   return useQuery({
-    queryKey: queryKeys.energySummary(period, deviceId),
-    queryFn: () => fetchEnergySummary(period, deviceId),
+    queryKey: queryKeys.energySummary(period, deviceId, inverterId),
+    queryFn: () => fetchEnergySummary(period, deviceId, inverterId),
     refetchInterval: 120000,
   });
 }

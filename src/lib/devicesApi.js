@@ -24,8 +24,14 @@ export const fetchGeneration = (range = "24h", deviceId, inverterId = null) =>
     })}`
   );
 
-export const fetchEnergySummary = (period = "day", deviceId) =>
-  getData(`/devices/devices/energy_summary/${qs({ period, device: deviceId })}`);
+export const fetchEnergySummary = (period = "day", deviceId, inverterId = null) =>
+  getData(
+    `/devices/devices/energy_summary/${qs({
+      period,
+      device: deviceId,
+      ...(inverterId != null ? { inverter_id: inverterId } : {}),
+    })}`
+  );
 
 export const fetchComparison = (range = "7d") =>
   getData(`/devices/devices/comparison/${qs({ range })}`);

@@ -28,7 +28,7 @@ import {
   PageBody,
   SegmentedControl,
 } from "@/components/ui";
-import { useDeviceUnits, useSiteSummary } from "@/hooks/useDevices";
+import { useDeviceUnits, useEnergySummary, useSiteSummary } from "@/hooks/useDevices";
 import { useGeneration } from "@/hooks/useDevices";
 import { fetchDevice, fetchReadings } from "@/lib/devicesApi";
 import {
@@ -108,6 +108,7 @@ export default function DeviceDetailPage({ unitId = null, deviceId = null, embed
   // On a single-inverter page the curve must be that unit's, not the whole
   // site's — otherwise "Inverter 1" would plot all eight summed together.
   const generationQuery = useGeneration(range, id, unitId);
+  const yieldQuery = useEnergySummary("day", id, unitId);
 
   // Only on the datalogger view. On a single inverter these would describe its
   // siblings, which is not what the page is about.
@@ -135,6 +136,16 @@ export default function DeviceDetailPage({ unitId = null, deviceId = null, embed
     [rawReadings],
   );
   const latest = readings[0] ?? null;
+  const indiaDate = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  });
+  const todayAggregate = (yieldQuery.data?.points ?? []).find(
+    (point) => indiaDate.format(new Date(point.time)) === indiaDate.format(new Date())
+  )?.energy_kwh;
+  const todayYield = latest?.today_energy_kwh ?? todayAggregate;
   const status = device ? computeStatus(device, latest) : "unknown";
   // Utility three-phase inverters report line voltage (Uab/Ubc/Uca); smaller
   // devices report phase-to-neutral. Chart whichever actually arrived.
@@ -200,10 +211,11 @@ export default function DeviceDetailPage({ unitId = null, deviceId = null, embed
         />
         <KpiCard
           label="Today's Yield"
-          value={latest?.today_energy_kwh != null ? formatNumber(latest.today_energy_kwh, 2) : "—"}
+          value={todayYield != null ? formatNumber(todayYield, 2) : "—"}
           unit="kWh"
           icon={Gauge}
           accent="indigo"
+          loading={latest?.today_energy_kwh == null && yieldQuery.isLoading}
         />
         <KpiCard
           label="Efficiency"
