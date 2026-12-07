@@ -2,8 +2,9 @@
 
 import { useMemo, useState } from "react";
 import { useQuery, keepPreviousData } from "@tanstack/react-query";
-import { AlertTriangle, ChevronLeft, ChevronRight, Cpu, Download } from "lucide-react";
+import { AlertTriangle, ChevronLeft, ChevronRight, Cpu } from "lucide-react";
 
+import CsvDateExport from "@/components/CsvDateExport";
 import { Card, EmptyState, ErrorState, LoadingBlock } from "@/components/ui";
 import { fetchReadings } from "@/lib/devicesApi";
 import { formatDateTime, formatNumber, formatPower, formatTemperature } from "@/lib/format";
@@ -110,7 +111,6 @@ function toCsv(rows, showInverter) {
 export default function ReadingsTable({ deviceId, unitId = null, serialNumber = "" }) {
   const [page, setPage] = useState(1);
   const [groups, setGroups] = useState(() => new Set());
-  const [exporting, setExporting] = useState(false);
 
   const showInverter = unitId == null;
 
@@ -148,25 +148,39 @@ export default function ReadingsTable({ deviceId, unitId = null, serialNumber = 
       return next;
     });
 
-  async function exportCsv() {
-    setExporting(true);
-    try {
-      // The whole filtered history, not the page on screen — an export that
-      // silently gave you 50 of 40,000 rows would be worse than none.
-      // 5000 is the server's max_page_size.
-      const all = await fetchReadings({ ...params, page: 1, page_size: 5000 });
-      const csv = toCsv(all.results ?? [], showInverter);
-      const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      const scope = unitId != null ? `inv${unitId}` : "all";
-      link.href = url;
-      link.download = `${serialNumber || deviceId}-${scope}-readings.csv`;
-      link.click();
-      URL.revokeObjectURL(url);
-    } finally {
-      setExporting(false);
+  async function exportCsv({ start, end }) {
+    const dateParams = {
+      start: `${start}T00:00:00`,
+      end: `${end}T23:59:59.999999`,
+    };
+    const firstPage = await fetchReadings({
+      ...params,
+      ...dateParams,
+      page: 1,
+      page_size: 5000,
+    });
+    const allRows = [...(firstPage.results ?? [])];
+    const pageCount = Math.ceil((firstPage.count ?? allRows.length) / 5000);
+    for (let nextPage = 2; nextPage <= pageCount; nextPage += 1) {
+      const next = await fetchReadings({
+        ...params,
+        ...dateParams,
+        page: nextPage,
+        page_size: 5000,
+      });
+      allRows.push(...(next.results ?? []));
     }
+    if (!allRows.length) throw new Error("No inverter readings were found in that date range.");
+
+    const csv = toCsv(allRows, showInverter);
+    const blob = new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    const scope = unitId != null ? `inv${unitId}` : "all";
+    link.href = url;
+    link.download = `${serialNumber || deviceId}-${scope}-readings-${start}-to-${end}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
   }
 
   const rangeFrom = total === 0 ? 0 : (page - 1) * PAGE_SIZE + 1;
@@ -199,15 +213,7 @@ export default function ReadingsTable({ deviceId, unitId = null, serialNumber = 
               {group.label}
             </button>
           ))}
-          <button
-            type="button"
-            onClick={exportCsv}
-            disabled={exporting || total === 0}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-(--border-solid) bg-(--surface-solid) px-3 py-1.5 text-xs font-semibold text-slate-800 transition hover:border-orange-400 hover:text-orange-600 disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            <Download size={13} />
-            {exporting ? "Preparing…" : "CSV"}
-          </button>
+          <CsvDateExport onExport={exportCsv} disabled={!deviceId || total === 0} />
         </div>
       }
     >

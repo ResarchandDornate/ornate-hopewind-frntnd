@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Gauge } from "lucide-react";
 
+import CsvDateExport from "@/components/CsvDateExport";
 import TrendChart from "@/components/charts/TrendChart";
 import { Card, EmptyState, ErrorState, LoadingBlock } from "@/components/ui";
 import { fetchMeter } from "@/lib/devicesApi";
@@ -122,23 +123,58 @@ export default function MeterPanel({ deviceId, range = "24h" }) {
   const active = meters.find((m) => m.meter_id === meterId) ?? meters[0];
   const series = (query.data?.results ?? []).filter((r) => !active || r.meter_id === active.meter_id);
 
+  async function exportCsv({ start, end }) {
+    const dateParams = {
+      start: `${start}T00:00:00`,
+      end: `${end}T23:59:59.999999`,
+      ...(active ? { meter_id: active.meter_id } : {}),
+      page: 1,
+      page_size: 5000,
+    };
+    const firstPage = await fetchMeter(deviceId, undefined, dateParams);
+    const allRows = [...(firstPage.results ?? [])];
+    const pageCount = Math.ceil((firstPage.count ?? allRows.length) / 5000);
+    for (let nextPage = 2; nextPage <= pageCount; nextPage += 1) {
+      const next = await fetchMeter(deviceId, undefined, { ...dateParams, page: nextPage });
+      allRows.push(...(next.results ?? []));
+    }
+    if (!allRows.length) throw new Error("No meter readings were found in that date range.");
+
+    const headers = Object.keys(allRows[0]);
+    const cell = (value) => {
+      if (value === null || value === undefined) return "";
+      const text = Array.isArray(value) ? value.join(" | ") : String(value);
+      return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+    };
+    const csv = [headers.join(","), ...allRows.map((row) => headers.map((key) => cell(row[key])).join(","))].join("\n");
+    const url = URL.createObjectURL(new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `meter-${active?.meter_id ?? "all"}-${start}-to-${end}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  }
+
   return (
     <Card
       title="Energy meter · RS485"
       titleClassName="text-lg font-bold"
       subtitle="Runs in parallel with the inverter (Modbus TCP) · not added to generation"
       actions={
-        meters.length > 1 ? (
-          <select
-            value={active?.meter_id ?? ""}
-            onChange={(e) => setMeterId(Number(e.target.value))}
-            className="rounded-lg border border-(--border-solid) bg-(--surface-solid) px-2 py-1 text-xs text-slate-700"
-          >
-            {meters.map((m) => (
-              <option key={m.meter_id} value={m.meter_id}>Meter {m.meter_id}</option>
-            ))}
-          </select>
-        ) : null
+        <div className="flex items-center gap-2">
+          {meters.length > 1 && (
+            <select
+              value={active?.meter_id ?? ""}
+              onChange={(e) => setMeterId(Number(e.target.value))}
+              className="rounded-lg border border-(--border-solid) bg-(--surface-solid) px-2 py-1 text-xs text-slate-700"
+            >
+              {meters.map((m) => (
+                <option key={m.meter_id} value={m.meter_id}>Meter {m.meter_id}</option>
+              ))}
+            </select>
+          )}
+          <CsvDateExport onExport={exportCsv} disabled={!deviceId} />
+        </div>
       }
     >
       {query.isLoading ? (

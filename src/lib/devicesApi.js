@@ -75,8 +75,8 @@ export const fetchYearlyEnergy = (id, year) =>
   getData(`/devices/devices/${id}/yearly_energy/${qs({ year })}`);
 
 // ---- Energy meter (RS485) — runs in parallel with the inverter stream ----
-export const fetchMeter = (deviceId, range = "24h") =>
-  getData(`/devices/devices/${deviceId}/meter/${qs({ range })}`);
+export const fetchMeter = (deviceId, range = "24h", params = {}) =>
+  getData(`/devices/devices/${deviceId}/meter/${qs({ range, ...params })}`);
 
 // ---- Remote inverter control ----
 // Physically starts / stops plant equipment. `confirm: true` is required by the
