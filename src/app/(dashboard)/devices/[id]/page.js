@@ -276,9 +276,13 @@ export default function DeviceDetailPage({ unitId = null, deviceId = null, embed
         title="Generation"
         subtitle={
           unitId != null
-            ? `Inverter ${unitId} only`
+            ? range === "3d" && generationQuery.data?.bucket === "minute"
+              ? `Inverter ${unitId} power at reported intervals`
+              : `Inverter ${unitId} only`
             : generationQuery.data?.bucket === "day"
               ? "Site total energy per day"
+              : range === "3d" && generationQuery.data?.bucket === "minute"
+                ? "Site total power at reported intervals"
               : generationQuery.data?.bucket === "minute"
                 ? "Site total power, per minute"
                 : "Site total power, hourly average"

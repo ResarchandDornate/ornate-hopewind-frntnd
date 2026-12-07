@@ -73,13 +73,11 @@ function formatAxisTime(value, stepMs) {
 /**
  * Generation over time.
  *
- * Short windows are a power curve (continuous quantity → area); day buckets
- * are energy totals. The three-day view uses a line to make short trends easier
- * to compare, while wider daily ranges use bars.
+ * Short windows are a power curve (continuous quantity → area); wider windows
+ * use daily energy totals (discrete amount per day → bars).
  */
 export default function GenerationChart({ points = [], bucket = "hour", range = "24h", height = 320 }) {
   const showEnergy = bucket === "day";
-  const energyLineView = showEnergy && range === "3d";
   const containerRef = useRef(null);
   // Hover state for the power curve only - a bar chart of daily totals has no
   // "between two points" to interpolate.
@@ -118,7 +116,7 @@ export default function GenerationChart({ points = [], bucket = "hour", range = 
    * the honest picture while history is still filling up.
    */
   const timeAxis = useMemo(() => {
-    if (showEnergy || !data.length) return null;
+    if (bucket === "day" || !data.length) return null;
 
     const match = /^(\d+)([hd])$/.exec(range || "");
     const hours = match
@@ -227,6 +225,16 @@ export default function GenerationChart({ points = [], bucket = "hour", range = 
     if (plotWidth <= 0) return;
     const fraction = Math.min(1, Math.max(0, (x - Y_AXIS_WIDTH) / plotWidth));
     const t = timeAxis.domain[0] + fraction * (timeAxis.domain[1] - timeAxis.domain[0]);
+    if (range === "3d" && visibleData.length) {
+      const nearest = visibleData.reduce((best, point) =>
+        Math.abs(point.t - t) < Math.abs(best.t - t) ? point : best
+      );
+      const nearestFraction = (nearest.t - timeAxis.domain[0]) /
+        (timeAxis.domain[1] - timeAxis.domain[0]);
+      const nearestX = Y_AXIS_WIDTH + nearestFraction * plotWidth;
+      setHover({ x: nearestX, width: rect.width, t: nearest.t, power: nearest.power });
+      return;
+    }
     setHover({ x, width: rect.width, t, power: interpolatePower(visibleData, t) });
   };
 
@@ -261,7 +269,7 @@ export default function GenerationChart({ points = [], bucket = "hour", range = 
             <Bar dataKey="energy" fill="#f97316" radius={[4, 4, 0, 0]} maxBarSize={38} />
           </BarChart>
         ) : (
-          <AreaChart data={energyLineView ? data : visibleData} margin={CHART_MARGIN}>
+          <AreaChart data={visibleData} margin={CHART_MARGIN}>
             <defs>
               <linearGradient id="powerFill" x1="0" y1="0" x2="0" y2="1">
                 <stop offset="0%" stopColor="#f97316" stopOpacity={0.35} />
@@ -269,39 +277,28 @@ export default function GenerationChart({ points = [], bucket = "hour", range = 
               </linearGradient>
             </defs>
             <CartesianGrid strokeDasharray="3 3" stroke={CHROME.grid} vertical={false} />
-            {energyLineView ? (
-              <XAxis dataKey="label" tick={axisStyle} tickLine={false} axisLine={false} minTickGap={16} />
-            ) : (
-              <XAxis
-                dataKey="t"
-                type="number"
-                scale="time"
-                domain={timeAxis?.domain ?? ["dataMin", "dataMax"]}
-                ticks={timeAxis?.ticks}
-                tick={axisStyle}
-                tickLine={false}
-                axisLine={false}
-                tickFormatter={(value) => formatAxisTime(value, timeAxis?.stepMs)}
-                // Small gap so every boundary shows where it fits, and only a
-                // genuinely cramped card thins them — each surviving label is
-                // still on a boundary either way.
-                minTickGap={8}
-              />
-            )}
+            <XAxis
+              dataKey="t"
+              type="number"
+              scale="time"
+              domain={timeAxis?.domain ?? ["dataMin", "dataMax"]}
+              ticks={timeAxis?.ticks}
+              tick={axisStyle}
+              tickLine={false}
+              axisLine={false}
+              tickFormatter={(value) => formatAxisTime(value, timeAxis?.stepMs)}
+              // Small gap so every boundary shows where it fits, and only a
+              // genuinely cramped card thins them — each surviving label is
+              // still on a boundary either way.
+              minTickGap={8}
+            />
             <YAxis
               tick={axisStyle}
               tickLine={false}
               axisLine={false}
               width={Y_AXIS_WIDTH}
-              tickFormatter={(value) => energyLineView ? formatEnergy(value, 0) : formatPower(value)}
+              tickFormatter={(value) => formatPower(value)}
             />
-            {energyLineView && (
-              <Tooltip
-                {...tooltipProps}
-                content={<ChartTooltip accent="#f97316" />}
-                formatter={(value) => [formatEnergy(value), "Energy"]}
-              />
-            )}
             {/* No <Tooltip> here: the custom crosshair below tracks the curve
                 continuously between points, which Recharts' own tooltip
                 (nearest-point snapping only) cannot do. */}
@@ -310,8 +307,8 @@ export default function GenerationChart({ points = [], bucket = "hour", range = 
               // smoothing away the very transients — a cloud passing, a unit
               // tripping — that this resolution exists to show. Coarse buckets
               // are sparse enough that the curve still reads better smoothed.
-              type={energyLineView ? "monotone" : dense ? "linear" : "monotone"}
-              dataKey={energyLineView ? "energy" : "power"}
+              type={dense ? "linear" : "monotone"}
+              dataKey="power"
               stroke="#f97316"
               strokeWidth={dense ? 1.5 : 2}
               fill="url(#powerFill)"
@@ -322,7 +319,7 @@ export default function GenerationChart({ points = [], bucket = "hour", range = 
               // visible regardless of how few there are. Skipped once the
               // series is dense - a dot per minute would just be noise.
               dot={dense ? false : { r: 3, fill: "#f97316", strokeWidth: 0 }}
-              activeDot={energyLineView ? { r: 4, fill: "#f97316", strokeWidth: 0 } : false}
+              activeDot={false}
               // A stretch with no readings is a gap in the data, not a straight
               // line across it.
               connectNulls={false}

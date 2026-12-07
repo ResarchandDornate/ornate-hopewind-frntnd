@@ -92,6 +92,8 @@ export default function DashboardPage() {
           subtitle={
             generationQuery.data?.bucket === "day"
               ? "Energy per day (kWh)"
+              : range === "3d" && generationQuery.data?.bucket === "minute"
+                ? "Power at reported intervals"
               : generationQuery.data?.bucket === "hour"
                 ? "Fleet total power, hourly average"
                 : "Fleet total power, per minute"
