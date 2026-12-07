@@ -41,6 +41,19 @@ const num = (value, digits, unit) =>
     ? "—"
     : `${formatNumber(value, digits)}${unit ? ` ${unit}` : ""}`;
 
+function inverterNameMap(rows) {
+  const ids = [...new Set(rows.map((row) => row.inverter_id).filter((id) => id != null))]
+    .sort((a, b) => Number(a) - Number(b));
+  return new Map(
+    ids.map((id, index) => [
+      String(id),
+      ids.length === 1
+        ? "Inverter"
+        : `Inverter ${index < 26 ? String.fromCharCode(65 + index) : index + 1}`,
+    ])
+  );
+}
+
 function Th({ children, className = "" }) {
   return (
     <th
@@ -61,10 +74,11 @@ function Td({ children, className = "" }) {
 
 // CSV, not Excel: it opens in Excel anyway and survives being piped into a
 // script, which an operator sharing a fault window with the OEM usually wants.
-function toCsv(rows, showInverter) {
+function toCsv(rows) {
+  const inverterNames = inverterNameMap(rows);
   const headers = [
     "timestamp",
-    ...(showInverter ? ["inverter"] : []),
+    "Inverter name",
     "power_w", "voltage_ab_v", "voltage_bc_v", "voltage_ca_v",
     "current_a_a", "current_b_a", "current_c_a",
     "grid_frequency_hz", "power_factor", "reactive_power_var",
@@ -88,7 +102,7 @@ function toCsv(rows, showInverter) {
   const lines = rows.map((r) =>
     [
       r.timestamp,
-      ...(showInverter ? [r.inverter_id] : []),
+      inverterNames.get(String(r.inverter_id)) || "Inverter",
       r.power, r.voltage_ab, r.voltage_bc, r.voltage_ca,
       r.current_a, r.current_b, r.current_c,
       r.grid_frequency, r.power_factor, r.reactive_power,
@@ -108,10 +122,9 @@ function toCsv(rows, showInverter) {
   return [headers.join(","), ...lines].join("\n");
 }
 
-export default function ReadingsTable({ deviceId, unitId = null, serialNumber = "" }) {
+export default function ReadingsTable({ deviceId, unitId = null }) {
   const [page, setPage] = useState(1);
   const [groups, setGroups] = useState(() => new Set());
-
   const showInverter = unitId == null;
 
   const params = useMemo(
@@ -136,6 +149,7 @@ export default function ReadingsTable({ deviceId, unitId = null, serialNumber = 
   });
 
   const rows = query.data?.results ?? [];
+  const inverterNames = inverterNameMap(rows);
   const total = query.data?.count ?? 0;
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const shows = (key) => groups.has(key);
@@ -172,13 +186,12 @@ export default function ReadingsTable({ deviceId, unitId = null, serialNumber = 
     }
     if (!allRows.length) throw new Error("No inverter readings were found in that date range.");
 
-    const csv = toCsv(allRows, showInverter);
+    const csv = toCsv(allRows);
     const blob = new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
-    const scope = unitId != null ? `inv${unitId}` : "all";
     link.href = url;
-    link.download = `${serialNumber || deviceId}-${scope}-readings-${start}-to-${end}.csv`;
+    link.download = `inverter-readings-${start}-to-${end}.csv`;
     link.click();
     URL.revokeObjectURL(url);
   }
@@ -301,7 +314,7 @@ export default function ReadingsTable({ deviceId, unitId = null, serialNumber = 
                       </Td>
                       {showInverter && (
                         <Td className="font-semibold text-slate-800">
-                          {r.inverter_id === 0 ? "direct" : r.inverter_id}
+                          {inverterNames.get(String(r.inverter_id)) || "Inverter"}
                         </Td>
                       )}
                       <Td className="text-right font-semibold text-slate-900">

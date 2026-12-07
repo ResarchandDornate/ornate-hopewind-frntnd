@@ -13,7 +13,7 @@ function localDate(date) {
 function defaultDates(days = 2) {
   const end = new Date();
   const start = new Date(end);
-  start.setDate(start.getDate() - days + 1);
+  start.setDate(start.getDate() - days);
   return { start: localDate(start), end: localDate(end) };
 }
 
@@ -62,7 +62,7 @@ export default function CsvDateExport({ onExport, disabled = false }) {
         <div className="absolute right-0 top-full z-40 mt-2 w-80 rounded-xl border border-(--border-solid) bg-(--surface-solid) p-4 shadow-xl">
           <p className="text-sm font-semibold text-slate-900">Choose date range</p>
           <div className="mt-3 flex flex-wrap gap-1.5">
-            {[2, 7, 10].map((days) => (
+            {[1, 2, 7, 10].map((days) => (
               <button
                 key={days}
                 type="button"

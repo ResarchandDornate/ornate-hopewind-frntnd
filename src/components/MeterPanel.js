@@ -44,16 +44,13 @@ function Stat({ label, value, hint }) {
   );
 }
 
-function MeterLatest({ meter }) {
+function MeterLatest({ meter, label }) {
   const r = meter.latest;
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <p className="text-sm font-semibold text-slate-900">
-          Meter {meter.meter_id}
-          {meter.meter_serial && (
-            <span className="ml-2 font-mono text-xs font-normal text-slate-400">{meter.meter_serial}</span>
-          )}
+          {label}
         </p>
         <p className="text-xs text-slate-500">
           Last reading {formatDateTime(r.timestamp)}
@@ -122,6 +119,12 @@ export default function MeterPanel({ deviceId, range = "24h" }) {
   const meters = query.data?.meters ?? [];
   const active = meters.find((m) => m.meter_id === meterId) ?? meters[0];
   const series = (query.data?.results ?? []).filter((r) => !active || r.meter_id === active.meter_id);
+  const meterName = (id) => {
+    if (meters.length <= 1) return "Energy meter";
+    const index = meters.findIndex((meter) => meter.meter_id === id);
+    const suffix = index >= 0 && index < 26 ? String.fromCharCode(65 + index) : `${index + 1}`;
+    return `Energy meter ${suffix}`;
+  };
 
   async function exportCsv({ start, end }) {
     const dateParams = {
@@ -140,17 +143,25 @@ export default function MeterPanel({ deviceId, range = "24h" }) {
     }
     if (!allRows.length) throw new Error("No meter readings were found in that date range.");
 
-    const headers = Object.keys(allRows[0]);
+    const headers = [
+      "Meter name",
+      ...Object.keys(allRows[0]).filter((key) => !["id", "meter_id", "meter_serial"].includes(key)),
+    ];
     const cell = (value) => {
       if (value === null || value === undefined) return "";
       const text = Array.isArray(value) ? value.join(" | ") : String(value);
       return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
     };
-    const csv = [headers.join(","), ...allRows.map((row) => headers.map((key) => cell(row[key])).join(","))].join("\n");
+    const csv = [
+      headers.join(","),
+      ...allRows.map((row) =>
+        headers.map((key) => cell(key === "Meter name" ? meterName(row.meter_id) : row[key])).join(",")
+      ),
+    ].join("\n");
     const url = URL.createObjectURL(new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" }));
     const link = document.createElement("a");
     link.href = url;
-    link.download = `meter-${active?.meter_id ?? "all"}-${start}-to-${end}.csv`;
+    link.download = `meter-readings-${start}-to-${end}.csv`;
     link.click();
     URL.revokeObjectURL(url);
   }
@@ -169,7 +180,7 @@ export default function MeterPanel({ deviceId, range = "24h" }) {
               className="rounded-lg border border-(--border-solid) bg-(--surface-solid) px-2 py-1 text-xs text-slate-700"
             >
               {meters.map((m) => (
-                <option key={m.meter_id} value={m.meter_id}>Meter {m.meter_id}</option>
+                <option key={m.meter_id} value={m.meter_id}>{meterName(m.meter_id)}</option>
               ))}
             </select>
           )}
@@ -190,7 +201,7 @@ export default function MeterPanel({ deviceId, range = "24h" }) {
         />
       ) : (
         <div className="space-y-6">
-          <MeterLatest meter={active} />
+          <MeterLatest meter={active} label={meterName(active.meter_id)} />
           <div className="grid gap-5 lg:grid-cols-2">
             <div>
               <p className="hud-label mb-2">Active power per phase (W)</p>
