@@ -35,12 +35,11 @@ const RANGES = [
 export default function AnalyticsPage() {
   const { connected, lastMessageAt, openNav } = useShell();
   const [range, setRange] = useState("7d");
-  const [deviceId, setDeviceId] = useState("");
-  // Page-level pick: empty shows the fleet view only.
+  // One selection drives the detail panel and every analytics query below.
   const [focusId, setFocusId] = useState("");
 
   const devicesQuery = useDevices();
-  const generationQuery = useGeneration(range, deviceId || undefined);
+  const generationQuery = useGeneration(range, focusId || undefined);
   const comparisonQuery = useComparison(range === "24h" ? "24h" : range);
   // Hourly rows are what the heatmap pivots into hour x day cells. 14 days keeps
   // the payload to a few hundred rows while still showing a weekly pattern.
@@ -55,12 +54,34 @@ export default function AnalyticsPage() {
     refetchInterval: 60000,
   });
 
-  const summary = summaryQuery.data;
+  const allSummary = summaryQuery.data;
+  const selectedSummary = allSummary?.devices?.find(
+    (device) => String(device.device_id) === String(focusId)
+  );
+  const summary = focusId
+    ? selectedSummary
+      ? { total_energy_kwh: selectedSummary.energy_kwh, devices: [selectedSummary] }
+      : { total_energy_kwh: 0, devices: [] }
+    : allSummary;
   const perDevice = summary?.devices ?? [];
   // The backend returns per-device totals unordered; biggest producer first is
   // what makes this table worth reading.
   const ranked = [...perDevice].sort((a, b) => (b.energy_kwh ?? 0) - (a.energy_kwh ?? 0));
   const best = ranked[0];
+  const selectedName = (devicesQuery.data ?? []).find(
+    (device) => String(device.id) === String(focusId)
+  )?.name;
+  const comparisonPayload = focusId
+    ? {
+        ...comparisonQuery.data,
+        series: (comparisonQuery.data?.series ?? []).filter(
+          (entry) => String(entry.device) === String(focusId)
+        ),
+      }
+    : comparisonQuery.data;
+  const heatmapRows = (heatmapQuery.data?.results ?? []).filter(
+    (row) => !focusId || String(row.device) === String(focusId)
+  );
 
   return (
     <>
@@ -123,21 +144,11 @@ export default function AnalyticsPage() {
 
         <Card
           title="Generation trend"
-          subtitle="Fleet-wide, or narrowed to a single device"
+          subtitle={
+            focusId ? `Generation for ${selectedName || "selected device"}` : "Fleet-wide generation"
+          }
           actions={
             <div className="flex flex-wrap items-center gap-2">
-              <select
-                value={deviceId}
-                onChange={(event) => setDeviceId(event.target.value)}
-                className="rounded-lg border border-(--border-solid) bg-(--surface-solid) px-3 py-1.5 text-sm outline-none focus:border-orange-400"
-              >
-                <option value="">All devices</option>
-                {(devicesQuery.data ?? []).map((device) => (
-                  <option key={device.id} value={device.id}>
-                    {device.name}
-                  </option>
-                ))}
-              </select>
               <SegmentedControl options={RANGES} value={range} onChange={setRange} size="sm" />
             </div>
           }
@@ -158,30 +169,41 @@ export default function AnalyticsPage() {
 
         <Card
           title="Device comparison"
-          subtitle="Energy per device over the same buckets — a line sitting low is underperforming"
+          subtitle={
+            focusId
+              ? `Energy for ${selectedName || "selected device"}`
+              : "Energy per device over the same buckets — a line sitting low is underperforming"
+          }
         >
           {comparisonQuery.isLoading ? (
             <LoadingBlock label="Loading comparison…" />
           ) : comparisonQuery.isError ? (
             <ErrorState error={comparisonQuery.error} onRetry={comparisonQuery.refetch} />
           ) : (
-            <DeviceComparisonChart payload={comparisonQuery.data} />
+            <DeviceComparisonChart payload={comparisonPayload} />
           )}
         </Card>
 
-        <Card title="Generation pattern" subtitle="Fleet energy by hour of day, last 14 days">
+        <Card
+          title="Generation pattern"
+          subtitle={`${focusId ? `${selectedName || "Selected device"} energy` : "Fleet energy"} by hour of day, last 14 days`}
+        >
           {heatmapQuery.isLoading ? (
             <LoadingBlock label="Loading pattern…" />
           ) : heatmapQuery.isError ? (
             <ErrorState error={heatmapQuery.error} onRetry={heatmapQuery.refetch} />
           ) : (
-            <GenerationHeatmap aggregates={heatmapQuery.data?.results ?? []} />
+            <GenerationHeatmap aggregates={heatmapRows} />
           )}
         </Card>
 
         <Card
           title="Energy by device"
-          subtitle="Lifetime totals, highest first"
+          subtitle={
+            focusId
+              ? `Lifetime total for ${selectedName || "selected device"}`
+              : "Lifetime totals, highest first"
+          }
           bodyClassName="p-0"
         >
           {summaryQuery.isLoading ? (
