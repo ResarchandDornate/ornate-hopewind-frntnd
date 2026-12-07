@@ -1,20 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ChevronRight, Menu, Radio, User } from "lucide-react";
+import { ChevronRight, Menu, User } from "lucide-react";
 
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { getUser } from "@/lib/auth";
-import { formatLastSeen } from "@/lib/deviceStatus";
 
-/**
- * Page header: breadcrumb, live-connection indicator, clock, current user.
- *
- * `connected` reflects the WebSocket, so the operator can tell "nothing is
- * happening" apart from "the page stopped receiving updates" — the two look
- * identical on a dashboard of idle devices otherwise.
- */
-export default function Topbar({ section, title, connected, lastMessageAt, onMenuClick, actions }) {
+/** Page header: breadcrumb, theme toggle, current user. */
+export default function Topbar({ section, title, onMenuClick, actions }) {
   const [user, setUser] = useState(null);
 
   // sessionStorage is not available during SSR, so read it after mount.
@@ -35,41 +28,28 @@ export default function Topbar({ section, title, connected, lastMessageAt, onMen
           <Menu size={20} />
         </button>
 
+        {/* Without a title the block stays as an empty spacer, keeping the
+            clock and user menu pushed to the right. */}
         <div className="min-w-0 flex-1">
-          <p className="flex items-center gap-1 text-[11px] font-medium uppercase tracking-wide text-slate-400">
-            {section && (
-              <>
-                <span>{section}</span>
-                <ChevronRight size={11} className="opacity-60" />
-              </>
-            )}
-            <span className="text-slate-500">{title}</span>
-          </p>
-          <h1 className="truncate text-lg font-semibold tracking-tight text-slate-900">{title}</h1>
+          {title && (
+            <>
+              <p className="flex items-center gap-1 text-[11px] font-medium uppercase tracking-wide text-slate-400">
+                {section && (
+                  <>
+                    <span>{section}</span>
+                    <ChevronRight size={11} className="opacity-60" />
+                  </>
+                )}
+                <span className="text-slate-500">{title}</span>
+              </p>
+              <h1 className="truncate text-lg font-semibold tracking-tight text-slate-900">
+                {title}
+              </h1>
+            </>
+          )}
         </div>
 
         {actions}
-
-        <Clock />
-
-        <div
-          className={`hidden items-center gap-2 rounded-full px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wide sm:flex ${
-            connected ? "bg-green-50 text-green-700" : "bg-slate-100 text-slate-500"
-          }`}
-          title={
-            connected
-              ? `Live stream connected${lastMessageAt ? ` · last update ${formatLastSeen(lastMessageAt)}` : ""}`
-              : "Live stream disconnected — falling back to polling"
-          }
-        >
-          <span
-            className={`status-dot h-1.5 w-1.5 ${
-              connected ? "status-dot-live bg-green-600" : "bg-slate-400"
-            }`}
-          />
-          {connected ? "Live" : "Polling"}
-          <Radio size={12} className="opacity-70" />
-        </div>
 
         <ThemeToggle />
 
@@ -93,34 +73,5 @@ export default function Topbar({ section, title, connected, lastMessageAt, onMen
         </div>
       </div>
     </header>
-  );
-}
-
-/**
- * Wall-clock time, isolated in its own component so its per-second tick does
- * not re-render the rest of the header. Renders nothing until mounted: the
- * server has no way to know the viewer's timezone, so any initial value would
- * hydrate wrong.
- */
-function Clock() {
-  const [now, setNow] = useState(null);
-
-  useEffect(() => {
-    const tick = () => setNow(new Date());
-    tick();
-    const id = setInterval(tick, 1000);
-    return () => clearInterval(id);
-  }, []);
-
-  if (!now) return null;
-
-  return (
-    <time
-      dateTime={now.toISOString()}
-      className="readout hidden text-sm font-semibold text-slate-600 lg:block"
-      title={now.toString()}
-    >
-      {now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false })}
-    </time>
   );
 }

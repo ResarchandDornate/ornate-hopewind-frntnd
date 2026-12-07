@@ -2,22 +2,19 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import {
-  AlertTriangle,
-  BarChart3,
-  Cpu,
-  LayoutDashboard,
-  LogOut,
-  Settings,
-} from "lucide-react";
+import { AlertTriangle, BarChart3, Cpu, LayoutDashboard, LogOut, Settings } from "lucide-react";
 
 import { clearSession } from "@/lib/auth";
 import { showSuccess } from "@/lib/toast";
 
 const NAV = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
-  { href: "/devices", label: "Devices", icon: Cpu },
-  { href: "/analytics", label: "Analytics", icon: BarChart3 },
+  {
+    href: "/devices",
+    label: "Devices",
+    icon: Cpu,
+    children: [{ href: "/analytics", label: "Analytics", icon: BarChart3 }],
+  },
   { href: "/faults", label: "Faults", icon: AlertTriangle },
   { href: "/settings", label: "Settings", icon: Settings },
 ];
@@ -62,14 +59,47 @@ export default function Sidebar({ onNavigate }) {
                   onClick={onNavigate}
                   aria-current={active ? "page" : undefined}
                   className={`relative flex items-center gap-3 overflow-hidden rounded-lg px-3 py-2.5 text-sm font-medium transition ${
-                    active
-                      ? "nav-active text-orange-300"
-                      : "hover:bg-white/5 hover:text-white"
+                    active ? "nav-active text-orange-300" : "hover:bg-white/5 hover:text-white"
                   }`}
                 >
                   <Icon size={18} />
                   <span>{item.label}</span>
                 </Link>
+                {item.children && (
+                  // Tree lines: a vertical rail from the parent's icon, with a
+                  // curved elbow into each child.
+                  <ul className="mt-1 space-y-1">
+                    {item.children.map((child, index) => {
+                      const ChildIcon = child.icon;
+                      const childActive =
+                        pathname === child.href || pathname.startsWith(`${child.href}/`);
+                      const last = index === item.children.length - 1;
+                      return (
+                        <li key={child.href} className="relative pl-9">
+                          <span
+                            className={`absolute left-[20px] top-[-4px] w-px bg-white/20 ${
+                              last ? "h-[24px]" : "bottom-0"
+                            }`}
+                          />
+                          <span className="absolute left-[20px] top-[4px] h-4 w-3 rounded-bl-lg border-b border-l border-white/20" />
+                          <Link
+                            href={child.href}
+                            onClick={onNavigate}
+                            aria-current={childActive ? "page" : undefined}
+                            className={`relative flex items-center gap-2.5 overflow-hidden rounded-lg px-3 py-2 text-sm font-medium transition ${
+                              childActive
+                                ? "nav-active text-orange-300"
+                                : "text-slate-400 hover:bg-white/5 hover:text-white"
+                            }`}
+                          >
+                            <ChildIcon size={16} />
+                            <span>{child.label}</span>
+                          </Link>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
               </li>
             );
           })}

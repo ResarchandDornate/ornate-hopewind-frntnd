@@ -6,6 +6,7 @@ import { useParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, ExternalLink, Gauge, MapPin, Thermometer, Zap } from "lucide-react";
 
+import DeviceSummaryCard from "@/components/DeviceSummaryCard";
 import GenerationChart from "@/components/charts/GenerationChart";
 import PowerConversionChart from "@/components/charts/PowerConversionChart";
 import { StringCurrentChart, StringPowerBar } from "@/components/charts/StringCharts";
@@ -19,20 +20,31 @@ import UnitTable from "@/components/UnitTable";
 import { useShell } from "@/components/ShellContext";
 import StatusBadge from "@/components/StatusBadge";
 import Topbar from "@/components/Topbar";
-import { Card, EmptyState, ErrorState, LoadingBlock, PageBody, SegmentedControl } from "@/components/ui";
+import {
+  Card,
+  EmptyState,
+  ErrorState,
+  LoadingBlock,
+  PageBody,
+  SegmentedControl,
+} from "@/components/ui";
 import { useDeviceUnits, useSiteSummary } from "@/hooks/useDevices";
 import { useGeneration } from "@/hooks/useDevices";
 import { fetchDevice, fetchReadings } from "@/lib/devicesApi";
-import { computeStatus, formatFaultBitmask, formatLastSeen, hasActiveFault } from "@/lib/deviceStatus";
+import {
+  computeStatus,
+  formatFaultBitmask,
+  formatLastSeen,
+  hasActiveFault,
+} from "@/lib/deviceStatus";
 import { formatNumber, formatPower, formatTemperature, splitPower } from "@/lib/format";
 import { formatCoordinates, formatLocation, hasCoordinates, mapsUrl } from "@/lib/location";
 import { queryKeys } from "@/lib/queryKeys";
 
 const RANGES = [
-  { value: "1h", label: "1h" },
-  { value: "24h", label: "24h" },
-  { value: "7d", label: "7d" },
-  { value: "30d", label: "30d" },
+  { value: "24h", label: "1 Day" },
+  { value: "7d", label: "1 Week" },
+  { value: "30d", label: "1 Month" },
 ];
 
 /**
@@ -42,10 +54,29 @@ const RANGES = [
  * with the readings scoped to its Modbus slave address. Copying the file for
  * the unit route would leave two renderers of the same telemetry free to drift
  * apart, which is how the per-phase and string panels end up disagreeing.
+ *
+ * `embedded` renders the same content inside another page (Analytics), for the
+ * device given by `deviceId`, without the top bar or the back link.
  */
-export default function DeviceDetailPage({ unitId = null }) {
-  const { id } = useParams();
+export default function DeviceDetailPage({ unitId = null, deviceId = null, embedded = false }) {
+  const params = useParams();
+  const id = deviceId != null ? String(deviceId) : params.id;
   const { connected, lastMessageAt, openNav } = useShell();
+  // A plain function, not a component, so re-renders never remount the page.
+  const frame = (children, topbarProps = {}) =>
+    embedded ? (
+      <div className="space-y-5">{children}</div>
+    ) : (
+      <>
+        <Topbar
+          connected={connected}
+          lastMessageAt={lastMessageAt}
+          onMenuClick={openNav}
+          {...topbarProps}
+        />
+        <PageBody>{children}</PageBody>
+      </>
+    );
   const [range, setRange] = useState("24h");
 
   const deviceQuery = useQuery({
@@ -101,7 +132,7 @@ export default function DeviceDetailPage({ unitId = null }) {
             ? null
             : Number(reading.power_factor) * 100,
       })),
-    [rawReadings]
+    [rawReadings],
   );
   const latest = readings[0] ?? null;
   const status = device ? computeStatus(device, latest) : "unknown";
@@ -111,41 +142,28 @@ export default function DeviceDetailPage({ unitId = null }) {
   const power = splitPower(latest?.power);
 
   if (deviceQuery.isLoading) {
-    return (
-      <>
-        <Topbar section="Devices" title="Device" connected={connected} onMenuClick={openNav} />
-        <PageBody>
-          <LoadingBlock label="Loading device…" className="h-80" />
-        </PageBody>
-      </>
-    );
+    return frame(<LoadingBlock label="Loading device…" className="h-80" />, {
+      section: "Devices",
+      title: "Device",
+    });
   }
 
   if (deviceQuery.isError) {
-    return (
-      <>
-        <Topbar section="Devices" title="Device" connected={connected} onMenuClick={openNav} />
-        <PageBody>
-          <Card>
-            <ErrorState error={deviceQuery.error} onRetry={deviceQuery.refetch} />
-          </Card>
-        </PageBody>
-      </>
+    return frame(
+      <Card>
+        <ErrorState error={deviceQuery.error} onRetry={deviceQuery.refetch} />
+      </Card>,
+      { section: "Devices", title: "Device" },
     );
   }
 
-  return (
+  // No breadcrumb or title in the top bar: the summary card names the device.
+  return frame(
     <>
-      <Topbar
-        section={unitId == null ? "Devices" : device?.name || "Datalogger"}
-        title={unitId == null ? device?.name || "Device" : `Inverter ${unitId}`}
-        connected={connected}
-        lastMessageAt={lastMessageAt}
-        onMenuClick={openNav}
-      />
-
-      <PageBody>
-        <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        {embedded ? (
+          <span />
+        ) : (
           <Link
             href={unitId == null ? "/devices" : `/devices/${id}`}
             className="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-600 hover:text-slate-900"
@@ -153,259 +171,260 @@ export default function DeviceDetailPage({ unitId = null }) {
             <ArrowLeft size={16} />
             {unitId == null ? "Back to devices" : `Back to ${device?.name || "datalogger"}`}
           </Link>
-          <div className="flex flex-wrap items-center gap-3">
-            {formatLocation(device).primary && (
-              <span className="inline-flex items-center gap-1.5 text-xs text-slate-500">
-                <MapPin size={13} className="text-slate-400" />
-                {formatLocation(device).full || formatLocation(device).primary}
-              </span>
-            )}
-            <StatusBadge status={status} />
-            <span className="text-xs text-slate-500">
-              {/* Arrival time, matching the devices table — a logger with an
+        )}
+        <div className="flex flex-wrap items-center gap-3">
+          {formatLocation(device).primary && (
+            <span className="inline-flex items-center gap-1.5 text-xs text-slate-500">
+              <MapPin size={13} className="text-slate-400" />
+              {formatLocation(device).full || formatLocation(device).primary}
+            </span>
+          )}
+          <span className="text-xs text-slate-500">
+            {/* Arrival time, matching the devices table — a logger with an
                   unsynced clock otherwise reads hours stale here while its
                   data lands in real time. */}
-              Last seen {formatLastSeen(device?.last_heard_at || device?.last_seen)}
-            </span>
-          </div>
+            Last seen {formatLastSeen(device?.last_heard_at || device?.last_seen)}
+          </span>
         </div>
+      </div>
 
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          <KpiCard label="Active Power" value={power.value} unit={power.unit} icon={Zap} accent="orange" />
-          <KpiCard
-            label="Today's Yield"
-            value={latest?.today_energy_kwh != null ? formatNumber(latest.today_energy_kwh, 2) : "—"}
-            unit="kWh"
-            icon={Gauge}
-            accent="indigo"
-          />
-          <KpiCard
-            label="Efficiency"
-            value={latest?.efficiency != null ? formatNumber(latest.efficiency, 2) : "—"}
-            unit="%"
-            icon={Gauge}
-            accent="blue"
-            hint={latest?.grid_frequency != null ? `${formatNumber(latest.grid_frequency, 2)} Hz` : undefined}
-          />
-          <KpiCard
-            // "Inverter Temp", because the source depends on the model. The
-            // Hopewind protocol exposes ONE temperature register (40376,
-            // internal) — no heatsink sensor and no ambient one — so a card
-            // hard-labelled "Heatsink" read "—" forever on this fleet while
-            // the reading it wanted sat one field away. Heatsink stays first
-            // in the chain for models that do report it.
-            label="Inverter Temp"
-            value={formatTemperature(
-              latest?.heatsink_temperature ??
-                latest?.internal_temperature ??
-                latest?.temperature
-            )}
-            icon={Thermometer}
-            accent={hasActiveFault(latest) ? "red" : "green"}
-            hint={latest?.device_status || undefined}
-          />
-        </div>
+      <DeviceSummaryCard device={device} deviceId={id} unitId={unitId} />
 
-        {showUnitList && (
-          <Card
-            title="Inverters"
-            subtitle={
-              siteQuery.data
-                ? `${siteQuery.data.units_online} of ${siteQuery.data.unit_count} online · ` +
-                  `${((siteQuery.data.power ?? 0) / 1000).toFixed(1)} kW total` +
-                  (siteQuery.data.units_faulted
-                    ? ` · ${siteQuery.data.units_faulted} faulted`
-                    : "")
-                : `${units.length} behind this datalogger`
-            }
-          >
-            <UnitTable deviceId={id} data={unitsQuery.data} isLoading={unitsQuery.isLoading} />
-          </Card>
-        )}
-
-        {/* Renders nothing for non-staff. On the logger view it lists every
-            reported unit; on a unit page it controls just that one. */}
-        <InverterControl
-          deviceId={id}
-          serial={device?.serial_number}
-          units={units}
-          unitId={unitId}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <KpiCard
+          label="Active Power"
+          value={power.value}
+          unit={power.unit}
+          icon={Zap}
+          accent="orange"
         />
-
-        {/* The RS485 energy meter is a second, parallel stream on the same
-            datalogger. It belongs to the logger, not to one inverter. */}
-        {unitId == null && <MeterPanel deviceId={id} range={range} />}
-
-        <ParameterPanels reading={latest} />
-
-        <Card
-          title="Generation"
-          subtitle={
-            unitId != null
-              ? `Inverter ${unitId} only`
-              : generationQuery.data?.bucket === "day"
-                ? "Site total energy per day"
-                : generationQuery.data?.bucket === "minute"
-                  ? "Site total power, per minute"
-                  : "Site total power, hourly average"
+        <KpiCard
+          label="Today's Yield"
+          value={latest?.today_energy_kwh != null ? formatNumber(latest.today_energy_kwh, 2) : "—"}
+          unit="kWh"
+          icon={Gauge}
+          accent="indigo"
+        />
+        <KpiCard
+          label="Efficiency"
+          value={latest?.efficiency != null ? formatNumber(latest.efficiency, 2) : "—"}
+          unit="%"
+          icon={Gauge}
+          accent="blue"
+          hint={
+            latest?.grid_frequency != null
+              ? `${formatNumber(latest.grid_frequency, 2)} Hz`
+              : undefined
           }
-          actions={<SegmentedControl options={RANGES} value={range} onChange={setRange} size="sm" />}
+        />
+        <KpiCard
+          // "Inverter Temp", because the source depends on the model. The
+          // Hopewind protocol exposes ONE temperature register (40376,
+          // internal) — no heatsink sensor and no ambient one — so a card
+          // hard-labelled "Heatsink" read "—" forever on this fleet while
+          // the reading it wanted sat one field away. Heatsink stays first
+          // in the chain for models that do report it.
+          label="Inverter Temp"
+          value={formatTemperature(
+            latest?.heatsink_temperature ?? latest?.internal_temperature ?? latest?.temperature,
+          )}
+          icon={Thermometer}
+          accent={hasActiveFault(latest) ? "red" : "green"}
+          hint={latest?.device_status || undefined}
+        />
+      </div>
+
+      {showUnitList && (
+        <Card
+          title="Inverters"
+          subtitle={
+            siteQuery.data
+              ? `${siteQuery.data.units_online} of ${siteQuery.data.unit_count} online · ` +
+                `${((siteQuery.data.power ?? 0) / 1000).toFixed(1)} kW total` +
+                (siteQuery.data.units_faulted ? ` · ${siteQuery.data.units_faulted} faulted` : "")
+              : `${units.length} behind this datalogger`
+          }
         >
-          {generationQuery.isLoading ? (
-            <LoadingBlock label="Loading…" />
-          ) : (
-            <GenerationChart
-              points={generationQuery.data?.points ?? []}
-              bucket={generationQuery.data?.bucket}
-              range={range}
-            />
-          )}
+          <UnitTable deviceId={id} data={unitsQuery.data} isLoading={unitsQuery.isLoading} />
         </Card>
+      )}
 
-        <Card title="DC input vs AC output" subtitle="Conversion across the selected range">
-          {readingsQuery.isLoading ? (
-            <LoadingBlock label="Loading readings…" />
-          ) : readingsQuery.isError ? (
-            <ErrorState error={readingsQuery.error} onRetry={readingsQuery.refetch} />
-          ) : (
-            <PowerConversionChart readings={readings} />
-          )}
-        </Card>
+      {/* Renders nothing for non-staff. On the logger view it lists every
+            reported unit; on a unit page it controls just that one. */}
+      <InverterControl deviceId={id} serial={device?.serial_number} units={units} unitId={unitId} />
 
-        {/* Full width, not half. These inverters carry 16 strings, and sixteen
+      {/* The RS485 energy meter is a second, parallel stream on the same
+            datalogger. It belongs to the logger, not to one inverter. */}
+      {unitId == null && <MeterPanel deviceId={id} range={range} />}
+
+      <ParameterPanels reading={latest} />
+
+      <Card
+        title="Generation"
+        subtitle={
+          unitId != null
+            ? `Inverter ${unitId} only`
+            : generationQuery.data?.bucket === "day"
+              ? "Site total energy per day"
+              : generationQuery.data?.bucket === "minute"
+                ? "Site total power, per minute"
+                : "Site total power, hourly average"
+        }
+        actions={<SegmentedControl options={RANGES} value={range} onChange={setRange} size="sm" />}
+      >
+        {generationQuery.isLoading ? (
+          <LoadingBlock label="Loading…" />
+        ) : (
+          <GenerationChart
+            points={generationQuery.data?.points ?? []}
+            bucket={generationQuery.data?.bucket}
+            range={range}
+          />
+        )}
+      </Card>
+
+      <Card title="DC input vs AC output" subtitle="Conversion across the selected range">
+        {readingsQuery.isLoading ? (
+          <LoadingBlock label="Loading readings…" />
+        ) : readingsQuery.isError ? (
+          <ErrorState error={readingsQuery.error} onRetry={readingsQuery.refetch} />
+        ) : (
+          <PowerConversionChart readings={readings} />
+        )}
+      </Card>
+
+      {/* Full width, not half. These inverters carry 16 strings, and sixteen
             lines in a half-width panel compress into a band too dense to read a
             single string out of — which is the one thing this chart is for. */}
-        <Card
-          title="String current"
-          subtitle="One line per MPPT string — a low line is a weak string"
-        >
-          <StringCurrentChart readings={readings} metric="current" height={440} />
-        </Card>
+      <Card
+        title="String current"
+        subtitle="One line per MPPT string — a low line is a weak string"
+      >
+        <StringCurrentChart readings={readings} metric="current" height={440} />
+      </Card>
 
-        <Card title="String power now" subtitle="Current output per string">
-          <StringPowerBar strings={latest?.pv_strings ?? []} height={260} />
-        </Card>
+      <Card title="String power now" subtitle="Current output per string">
+        <StringPowerBar strings={latest?.pv_strings ?? []} height={260} />
+      </Card>
 
-        {/* Separate charts per unit rather than one chart with two y-axes:
+      {/* Separate charts per unit rather than one chart with two y-axes:
             two arbitrary scales on one plot invent a correlation the data does
             not contain. */}
-        <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
-          <Card
-            title={usesLineVoltage ? "Line voltage" : "Phase voltage"}
-            subtitle="Volts — a spread between the three means grid imbalance"
-          >
-            <TrendChart
-              readings={readings}
-              unit="V"
-              digits={1}
-              series={
-                usesLineVoltage
-                  ? [
-                      { key: "voltage_ab", label: "Uab" },
-                      { key: "voltage_bc", label: "Ubc" },
-                      { key: "voltage_ca", label: "Uca" },
-                    ]
-                  : [
-                      { key: "voltage_a", label: "Ua" },
-                      { key: "voltage_b", label: "Ub" },
-                      { key: "voltage_c", label: "Uc" },
-                    ]
-              }
-              emptyHint="This device reports a single phase, or no per-phase detail."
-            />
-          </Card>
-          <Card title="Phase current" subtitle="Amps">
-            <TrendChart
-              readings={readings}
-              unit="A"
-              digits={2}
-              series={[
-                { key: "current_a", label: "Ia" },
-                { key: "current_b", label: "Ib" },
-                { key: "current_c", label: "Ic" },
-              ]}
-              emptyHint="This device reports a single phase, or no per-phase detail."
-            />
-          </Card>
-          <Card title="Temperature" subtitle="Degrees Celsius">
-            <TrendChart
-              readings={readings}
-              unit="°C"
-              digits={1}
-              series={[
-                { key: "heatsink_temperature", label: "Heatsink" },
-                { key: "internal_temperature", label: "Internal" },
-                { key: "temperature", label: "Ambient" },
-              ]}
-            />
-          </Card>
-          <Card title="Efficiency & power factor" subtitle="Both dimensionless ratios (%, PF x100)">
-            <TrendChart
-              readings={readings}
-              unit="%"
-              digits={2}
-              series={[
-                { key: "efficiency", label: "Efficiency (%)" },
-                { key: "pf_pct", label: "Power factor (x100)" },
-              ]}
-              emptyHint="Efficiency needs a DC reading; power factor needs a PF value."
-            />
-          </Card>
-          <Card title="Grid frequency" subtitle="Hertz — drift outside 49.5-50.5 Hz is a grid event">
-            <TrendChart
-              readings={readings}
-              unit="Hz"
-              digits={2}
-              series={[{ key: "grid_frequency", label: "Frequency" }]}
-            />
-          </Card>
-          <Card title="Insulation resistance" subtitle="kΩ — a falling trend indicates moisture ingress">
-            <TrendChart
-              readings={readings}
-              unit="kΩ"
-              digits={0}
-              series={[{ key: "insulation_resistance", label: "Riso" }]}
-            />
-          </Card>
-        </div>
-
-        <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
-          <InstallationCard device={device} />
-
-          <Card title="Device details" className="lg:col-span-1">
-            <dl className="space-y-3 text-sm">
-              <Detail label="Serial number" value={device?.serial_number} mono />
-              {/* The device record carries the IMEI when it is registered;
-                  otherwise MNRE loggers send it in every reading's metrics. */}
-              <Detail
-                label="IMEI"
-                value={device?.imei ?? latest?.imei ?? latest?.metrics?.IMEI ?? latest?.metrics?.imei}
-                mono
-              />
-              <Detail label="Type" value={device?.device_type} />
-              <Detail label="Model" value={device?.model} />
-              <Detail label="Manufacturer" value={device?.manufacturer?.company_name} />
-              <Detail
-                label="Capacity"
-                value={device?.capacity ? formatPower(device.capacity) : null}
-              />
-              <Detail label="Firmware" value={device?.firmware_version} />
-              {hasActiveFault(latest) && (
-                <Detail label="Fault mask" value={formatFaultBitmask(latest.fault_bitmask)} mono />
-              )}
-            </dl>
-          </Card>
-
-          {/* Server-paginated, so this reaches ALL stored history rather than
-              whatever the chart's query happened to fetch. */}
-          <ReadingsTable
-            deviceId={id}
-            unitId={unitId}
-            serialNumber={device?.serial_number}
+      <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
+        <Card
+          title={usesLineVoltage ? "Line voltage" : "Phase voltage"}
+          subtitle="Volts — a spread between the three means grid imbalance"
+        >
+          <TrendChart
+            readings={readings}
+            unit="V"
+            digits={1}
+            series={
+              usesLineVoltage
+                ? [
+                    { key: "voltage_ab", label: "Uab" },
+                    { key: "voltage_bc", label: "Ubc" },
+                    { key: "voltage_ca", label: "Uca" },
+                  ]
+                : [
+                    { key: "voltage_a", label: "Ua" },
+                    { key: "voltage_b", label: "Ub" },
+                    { key: "voltage_c", label: "Uc" },
+                  ]
+            }
+            emptyHint="This device reports a single phase, or no per-phase detail."
           />
-        </div>
-      </PageBody>
-    </>
+        </Card>
+        <Card title="Phase current" subtitle="Amps">
+          <TrendChart
+            readings={readings}
+            unit="A"
+            digits={2}
+            series={[
+              { key: "current_a", label: "Ia" },
+              { key: "current_b", label: "Ib" },
+              { key: "current_c", label: "Ic" },
+            ]}
+            emptyHint="This device reports a single phase, or no per-phase detail."
+          />
+        </Card>
+        <Card title="Temperature" subtitle="Degrees Celsius">
+          <TrendChart
+            readings={readings}
+            unit="°C"
+            digits={1}
+            series={[
+              { key: "heatsink_temperature", label: "Heatsink" },
+              { key: "internal_temperature", label: "Internal" },
+              { key: "temperature", label: "Ambient" },
+            ]}
+          />
+        </Card>
+        <Card title="Efficiency & power factor" subtitle="Both dimensionless ratios (%, PF x100)">
+          <TrendChart
+            readings={readings}
+            unit="%"
+            digits={2}
+            series={[
+              { key: "efficiency", label: "Efficiency (%)" },
+              { key: "pf_pct", label: "Power factor (x100)" },
+            ]}
+            emptyHint="Efficiency needs a DC reading; power factor needs a PF value."
+          />
+        </Card>
+        <Card title="Grid frequency" subtitle="Hertz — drift outside 49.5-50.5 Hz is a grid event">
+          <TrendChart
+            readings={readings}
+            unit="Hz"
+            digits={2}
+            series={[{ key: "grid_frequency", label: "Frequency" }]}
+          />
+        </Card>
+        <Card
+          title="Insulation resistance"
+          subtitle="kΩ — a falling trend indicates moisture ingress"
+        >
+          <TrendChart
+            readings={readings}
+            unit="kΩ"
+            digits={0}
+            series={[{ key: "insulation_resistance", label: "Riso" }]}
+          />
+        </Card>
+      </div>
+
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
+        <InstallationCard device={device} />
+
+        <Card title="Device details" className="lg:col-span-1">
+          <dl className="space-y-3 text-sm">
+            <Detail label="Serial number" value={device?.serial_number} mono />
+            {/* The device record carries the IMEI when it is registered;
+                  otherwise MNRE loggers send it in every reading's metrics. */}
+            <Detail
+              label="IMEI"
+              value={device?.imei ?? latest?.imei ?? latest?.metrics?.IMEI ?? latest?.metrics?.imei}
+              mono
+            />
+            <Detail label="Type" value={device?.device_type} />
+            <Detail label="Model" value={device?.model} />
+            <Detail label="Manufacturer" value={device?.manufacturer?.company_name} />
+            <Detail
+              label="Capacity"
+              value={device?.capacity ? formatPower(device.capacity) : null}
+            />
+            <Detail label="Firmware" value={device?.firmware_version} />
+            {hasActiveFault(latest) && (
+              <Detail label="Fault mask" value={formatFaultBitmask(latest.fault_bitmask)} mono />
+            )}
+          </dl>
+        </Card>
+
+        {/* Server-paginated, so this reaches ALL stored history rather than
+              whatever the chart's query happened to fetch. */}
+        <ReadingsTable deviceId={id} unitId={unitId} serialNumber={device?.serial_number} />
+      </div>
+    </>,
   );
 }
 

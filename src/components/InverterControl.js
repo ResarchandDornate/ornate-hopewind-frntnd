@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Loader2, Play, Power, RotateCcw, ShieldAlert } from "lucide-react";
+import { Loader2, Play, Power, ShieldAlert } from "lucide-react";
 
 import { Card, EmptyState } from "@/components/ui";
 import { fetchMe, fetchInverterCommands, sendInverterCommand } from "@/lib/devicesApi";
@@ -11,7 +11,7 @@ import { queryKeys } from "@/lib/queryKeys";
 import { showApiError, showSuccess } from "@/lib/toast";
 
 /**
- * Remote start / shutdown / reset for the inverters behind one datalogger.
+ * Remote start / shutdown for the inverters behind one datalogger.
  *
  * This operates real plant equipment, so:
  *   - it renders only for staff (the API enforces the same rule server-side);
@@ -25,24 +25,20 @@ const ACTIONS = {
   start: {
     label: "Start",
     icon: Play,
-    button: "border-green-200 text-green-700 hover:bg-green-50",
+    button:
+      "border-[#16a34a] bg-[#16a34a] text-white hover:border-[#15803d] hover:bg-[#15803d]",
+    iconMotion: "group-hover:translate-x-0.5 group-hover:scale-110",
     confirm: "bg-green-600 hover:bg-green-700",
     explain: "The inverter will be told to start and connect to the grid.",
   },
   shutdown: {
     label: "Shutdown",
     icon: Power,
-    button: "border-red-200 text-red-700 hover:bg-red-50",
+    button:
+      "border-[#dc2626] bg-[#dc2626] text-white hover:border-[#b91c1c] hover:bg-[#b91c1c]",
+    iconMotion: "group-hover:animate-[power-pulse_0.9s_ease-in-out_infinite]",
     confirm: "bg-red-600 hover:bg-red-700",
     explain: "The inverter will stop generating and disconnect from the grid until started again.",
-  },
-  reset: {
-    label: "Reset",
-    icon: RotateCcw,
-    button: "border-(--border-solid) text-slate-600 hover:bg-(--background-flat)",
-    confirm: "bg-slate-700 hover:bg-slate-800",
-    explain:
-      "The inverter will be reset. SunSpec inverters do not support reset — the logger will reject it.",
   },
 };
 
@@ -175,9 +171,9 @@ export default function InverterControl({ deviceId, serial, units = [], unitId =
           {targets.map((unit) => (
             <div key={unit.unit_id} className="flex flex-wrap items-center justify-between gap-3 py-2.5">
               <div className="min-w-0">
-                <div className="text-sm font-semibold text-slate-900">Inverter {unit.unit_id}</div>
+                <div className="text-lg font-bold text-slate-900">Inverter {unit.unit_id}</div>
                 {unit.serial_number && (
-                  <div className="font-mono text-[11px] text-slate-400">{unit.serial_number}</div>
+                  <div className="font-mono text-sm text-slate-400">{unit.serial_number}</div>
                 )}
               </div>
               <div className="flex flex-wrap gap-2">
@@ -189,10 +185,10 @@ export default function InverterControl({ deviceId, serial, units = [], unitId =
                       type="button"
                       disabled={mutation.isPending}
                       onClick={() => setPending({ unitId: unit.unit_id, cmd })}
-                      className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition disabled:opacity-50 ${action.button}`}
+                      className={`group relative inline-flex items-center gap-1.5 overflow-hidden rounded-lg border px-3.5 py-2 text-xs font-semibold transition-all duration-200 hover:-translate-y-0.5 active:translate-y-0 active:scale-95 disabled:pointer-events-none disabled:opacity-50 ${action.button}`}
                     >
-                      <Icon className="h-3.5 w-3.5" />
-                      {action.label}
+                      <Icon className={`relative h-3.5 w-3.5 transition-transform ${action.iconMotion}`} />
+                      <span className="relative">{action.label}</span>
                     </button>
                   );
                 })}

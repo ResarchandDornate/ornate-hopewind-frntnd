@@ -394,3 +394,31 @@ body {
 .scrollbar-thin::-webkit-scrollbar-thumb:hover {
   background: var(--scrollbar-thumb-hover);
 }
+
+/* Status LED on the device page: a slow on/off blink, like a hardware LED. */
+@keyframes led-blink {
+  0%, 55% { opacity: 1; }
+  70%, 85% { opacity: 0.55; }
+  100% { opacity: 1; }
+}
+.led-blink {
+  animation: led-blink 1.6s ease-in-out infinite;
+}
+@keyframes led-ring {
+  0% { transform: scale(1); opacity: 0.8; }
+  100% { transform: scale(1.7); opacity: 0; }
+}
+.led-ring {
+  animation: led-ring 1.6s ease-out infinite;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .led-blink, .led-ring { animation: none; }
+  .led-ring { display: none; }
+}
+
+/* Inverter control Shutdown button: a heartbeat for the power icon. */
+@keyframes power-pulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.25); }
+}

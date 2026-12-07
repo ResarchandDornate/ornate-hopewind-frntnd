@@ -7,12 +7,19 @@ import { ArrowUpRight, BarChart3, Cpu, Gauge } from "lucide-react";
 import DeviceComparisonChart from "@/components/charts/DeviceComparisonChart";
 import GenerationChart from "@/components/charts/GenerationChart";
 import GenerationHeatmap from "@/components/charts/GenerationHeatmap";
-import DeviceAnalytics from "@/components/DeviceAnalytics";
+import DeviceDetailPage from "../devices/[id]/page";
 import KpiCard from "@/components/KpiCard";
 import { useShell } from "@/components/ShellContext";
 import StatusBadge from "@/components/StatusBadge";
 import Topbar from "@/components/Topbar";
-import { Card, EmptyState, ErrorState, LoadingBlock, PageBody, SegmentedControl } from "@/components/ui";
+import {
+  Card,
+  EmptyState,
+  ErrorState,
+  LoadingBlock,
+  PageBody,
+  SegmentedControl,
+} from "@/components/ui";
 import { useComparison, useDevices, useGeneration } from "@/hooks/useDevices";
 import { fetchAggregates, fetchUserSummary } from "@/lib/devicesApi";
 import { formatEnergy } from "@/lib/format";
@@ -54,7 +61,6 @@ export default function AnalyticsPage() {
   // what makes this table worth reading.
   const ranked = [...perDevice].sort((a, b) => (b.energy_kwh ?? 0) - (a.energy_kwh ?? 0));
   const best = ranked[0];
-  const focused = perDevice.find((device) => String(device.device_id) === focusId);
 
   return (
     <>
@@ -86,7 +92,9 @@ export default function AnalyticsPage() {
           </select>
         </div>
 
-        {focusId && <DeviceAnalytics deviceId={focusId} lifetimeKwh={focused?.energy_kwh} />}
+        {/* The full device page — inverters, meter, control, every chart and
+            detail — for the picked device. */}
+        {focusId && <DeviceDetailPage key={focusId} deviceId={focusId} embedded />}
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <KpiCard
@@ -161,10 +169,7 @@ export default function AnalyticsPage() {
           )}
         </Card>
 
-        <Card
-          title="Generation pattern"
-          subtitle="Fleet energy by hour of day, last 14 days"
-        >
+        <Card title="Generation pattern" subtitle="Fleet energy by hour of day, last 14 days">
           {heatmapQuery.isLoading ? (
             <LoadingBlock label="Loading pattern…" />
           ) : heatmapQuery.isError ? (
@@ -174,7 +179,11 @@ export default function AnalyticsPage() {
           )}
         </Card>
 
-        <Card title="Energy by device" subtitle="Lifetime totals, highest first" bodyClassName="p-0">
+        <Card
+          title="Energy by device"
+          subtitle="Lifetime totals, highest first"
+          bodyClassName="p-0"
+        >
           {summaryQuery.isLoading ? (
             <LoadingBlock label="Loading totals…" />
           ) : summaryQuery.isError ? (

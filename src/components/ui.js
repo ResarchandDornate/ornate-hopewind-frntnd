@@ -3,14 +3,24 @@
 import { Loader2 } from "lucide-react";
 
 /** Standard panel used by every page section. */
-export function Card({ title, subtitle, actions, children, className = "", bodyClassName = "" }) {
+export function Card({
+  title,
+  subtitle,
+  actions,
+  children,
+  className = "",
+  bodyClassName = "",
+  titleClassName = "text-sm",
+}) {
   return (
     <section className={`glass glass-hover rounded-xl ${className}`}>
       {(title || actions) && (
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-(--border-solid) px-5 py-3.5">
           <div className="min-w-0">
             {title && (
-              <h2 className="truncate text-sm font-semibold tracking-tight text-slate-900">
+              <h2
+                className={`truncate font-semibold tracking-tight text-slate-900 ${titleClassName}`}
+              >
                 {title}
               </h2>
             )}

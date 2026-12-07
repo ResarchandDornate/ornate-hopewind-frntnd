@@ -125,6 +125,7 @@ export default function MeterPanel({ deviceId, range = "24h" }) {
   return (
     <Card
       title="Energy meter · RS485"
+      titleClassName="text-lg font-bold"
       subtitle="Runs in parallel with the inverter (Modbus TCP) · not added to generation"
       actions={
         meters.length > 1 ? (
