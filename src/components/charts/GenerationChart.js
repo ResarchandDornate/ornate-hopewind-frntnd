@@ -65,8 +65,9 @@ function formatAxisTime(value, stepMs) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "";
   if (stepMs && stepMs >= 24 * 3600_000) return format(date, "dd MMM");
+  if (stepMs === 3600_000 && date.getMinutes() === 30) return format(date, "h:mm a");
   if (date.getHours() === 0 && date.getMinutes() === 0) return format(date, "dd MMM");
-  return format(date, "HH:mm");
+  return format(date, "h:mm a");
 }
 
 /**
@@ -92,7 +93,7 @@ export default function GenerationChart({ points = [], bucket = "hour", range = 
         // tick on a point that EXISTS, so a window with gaps — or one only
         // partly filled — could never show its full span.
         t: new Date(point.time).getTime(),
-        power: Number(point.power_w ?? 0),
+        power: point.power_w == null ? null : Number(point.power_w),
         energy: Number(point.energy_kwh ?? 0),
       })),
     [points, bucket]
@@ -129,7 +130,13 @@ export default function GenerationChart({ points = [], bucket = "hour", range = 
     // landed yet, and a domain ending at Date.now() left a dead gap between
     // the end of the curve and the right edge of the chart while it waited.
     const end = Math.min(Date.now(), data[data.length - 1].t);
-    const start = end - hours * HOUR;
+    let start = end - hours * HOUR;
+    const daytimeView = hours === 24;
+    if (daytimeView) {
+      const morningStart = new Date(end);
+      morningStart.setHours(5, 30, 0, 0);
+      start = morningStart.getTime();
+    }
 
     // Step chosen so a window never collapses to one label or sprawls past a
     // readable count.
@@ -145,7 +152,9 @@ export default function GenerationChart({ points = [], bucket = "hour", range = 
     // offset by whole hours — in IST (UTC+5:30) every tick came out on :30.
     const cursor = new Date(start);
     cursor.setSeconds(0, 0);
-    if (stepMs >= 24 * HOUR) {
+    if (daytimeView) {
+      // Keep the first visible time anchored at 5:30 AM, then label each hour.
+    } else if (stepMs >= 24 * HOUR) {
       cursor.setHours(0, 0, 0, 0);
       while (cursor.getTime() < start) cursor.setDate(cursor.getDate() + 1);
     } else {
@@ -164,9 +173,18 @@ export default function GenerationChart({ points = [], bucket = "hour", range = 
       else cursor.setTime(cursor.getTime() + stepMs);
     }
 
-    return { domain: [start, end], ticks, stepMs };
+    return { domain: [start, end], ticks, stepMs, daytimeView };
   }, [data, range, showEnergy]);
 
+  // A one-day generation chart is a daylight view: discard the previous
+  // evening's points so the night does not occupy the x-axis or connect into
+  // the morning trace. The 5:30 AM boundary itself is still shown.
+  const visibleData = useMemo(
+    () => timeAxis?.daytimeView
+      ? data.filter((point) => point.t >= timeAxis.domain[0])
+      : data,
+    [data, timeAxis]
+  );
   if (!data.length) {
     return (
       <EmptyState
@@ -208,7 +226,7 @@ export default function GenerationChart({ points = [], bucket = "hour", range = 
     if (plotWidth <= 0) return;
     const fraction = Math.min(1, Math.max(0, (x - Y_AXIS_WIDTH) / plotWidth));
     const t = timeAxis.domain[0] + fraction * (timeAxis.domain[1] - timeAxis.domain[0]);
-    setHover({ x, width: rect.width, t, power: interpolatePower(data, t) });
+    setHover({ x, width: rect.width, t, power: interpolatePower(visibleData, t) });
   };
 
   const clearHover = () => setHover(null);
@@ -242,7 +260,7 @@ export default function GenerationChart({ points = [], bucket = "hour", range = 
             <Bar dataKey="energy" fill="#f97316" radius={[4, 4, 0, 0]} maxBarSize={38} />
           </BarChart>
         ) : (
-          <AreaChart data={data} margin={CHART_MARGIN}>
+          <AreaChart data={visibleData} margin={CHART_MARGIN}>
             <defs>
               <linearGradient id="powerFill" x1="0" y1="0" x2="0" y2="1">
                 <stop offset="0%" stopColor="#f97316" stopOpacity={0.35} />

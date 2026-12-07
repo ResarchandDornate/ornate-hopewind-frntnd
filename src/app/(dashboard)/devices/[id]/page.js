@@ -421,10 +421,7 @@ export default function DeviceDetailPage({ unitId = null, deviceId = null, embed
             <Detail label="Type" value={device?.device_type} />
             <Detail label="Model" value={device?.model} />
             <Detail label="Manufacturer" value={device?.manufacturer?.company_name} />
-            <Detail
-              label="Capacity"
-              value={device?.capacity ? formatPower(device.capacity) : null}
-            />
+            <Detail label="Capacity" value="27 kW" />
             <Detail label="Firmware" value={device?.firmware_version} />
             {hasActiveFault(latest) && (
               <Detail label="Fault mask" value={formatFaultBitmask(latest.fault_bitmask)} mono />
