@@ -104,7 +104,25 @@ function breakGaps(points) {
   return out;
 }
 
-export default function GenerationChart({ points = [], bucket = "hour", range = "24h", height = 320 }) {
+/**
+ * True when `t` falls inside a manual-off window: from an acknowledged
+ * Shutdown command until the next acknowledged Start.
+ */
+function inManualOff(windows, t) {
+  return windows.some((w) => t >= w.from && t <= w.to);
+}
+
+export default function GenerationChart({
+  points = [],
+  bucket = "hour",
+  range = "24h",
+  height = 320,
+  manualOff = [],
+}) {
+  // Zero power while the inverter was switched off by command reads "MF"
+  // (manual off), not "0 W".
+  const powerText = (power, t) =>
+    power === 0 && inManualOff(manualOff, t) ? "MF" : formatPower(power);
   const showEnergy = bucket === "day";
   const containerRef = useRef(null);
   // Hover state for the power curve only - a bar chart of daily totals has no
@@ -302,7 +320,7 @@ export default function GenerationChart({ points = [], bucket = "hour", range = 
             <Tooltip
               {...sharedTooltipProps}
               content={<ChartTooltip accent="#f97316" />}
-              formatter={(value) => [formatPower(value), "Power"]}
+              formatter={(value, _name, item) => [powerText(value, item?.payload?.t), "Power"]}
             />
             <Area
               type="monotone"
@@ -422,7 +440,7 @@ export default function GenerationChart({ points = [], bucket = "hour", range = 
               className="text-base font-bold tabular-nums"
               style={{ color: "#f97316" }}
             >
-              {formatPower(hover.power)}
+              {powerText(hover.power, hover.t)}
             </div>
           </div>
         </>

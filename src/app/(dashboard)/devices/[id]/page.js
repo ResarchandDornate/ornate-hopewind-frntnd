@@ -30,7 +30,7 @@ import {
 } from "@/components/ui";
 import { useDeviceUnits, useEnergySummary, useSiteSummary } from "@/hooks/useDevices";
 import { useGeneration } from "@/hooks/useDevices";
-import { fetchDevice, fetchReadings } from "@/lib/devicesApi";
+import { fetchDevice, fetchInverterCommands, fetchReadings } from "@/lib/devicesApi";
 import {
   computeStatus,
   formatFaultBitmask,
@@ -109,6 +109,35 @@ export default function DeviceDetailPage({ unitId = null, deviceId = null, embed
   // On a single-inverter page the curve must be that unit's, not the whole
   // site's — otherwise "Inverter 1" would plot all eight summed together.
   const generationQuery = useGeneration(range, id, unitId);
+
+  // Manual-off windows for the Generation chart: acknowledged Shutdown until
+  // the next acknowledged Start (or now). Staff-only endpoint - for anyone
+  // else it fails and the chart simply shows no "MF".
+  const commandsQuery = useQuery({
+    queryKey: [...queryKeys.devices.commands(id, unitId), "manual-off"],
+    queryFn: () => fetchInverterCommands(id, unitId, 500),
+    enabled: Boolean(id),
+    refetchInterval: 60000,
+    retry: false,
+  });
+  const manualOff = useMemo(() => {
+    const done = (commandsQuery.data?.results ?? [])
+      .filter((c) => c.status === "success" && (c.cmd === "shutdown" || c.cmd === "start"))
+      .map((c) => ({ cmd: c.cmd, unit: c.unit_id, t: new Date(c.created_at).getTime() }))
+      .sort((a, b) => a.t - b.t);
+    const open = new Map();
+    const windows = [];
+    for (const c of done) {
+      if (c.cmd === "shutdown") {
+        if (!open.has(c.unit)) open.set(c.unit, c.t);
+      } else if (open.has(c.unit)) {
+        windows.push({ from: open.get(c.unit), to: c.t });
+        open.delete(c.unit);
+      }
+    }
+    open.forEach((from) => windows.push({ from, to: Infinity }));
+    return windows;
+  }, [commandsQuery.data]);
   const yieldQuery = useEnergySummary("day", id, unitId);
 
   // Only on the datalogger view. On a single inverter these would describe its
@@ -296,6 +325,7 @@ export default function DeviceDetailPage({ unitId = null, deviceId = null, embed
             points={generationQuery.data?.points ?? []}
             bucket={generationQuery.data?.bucket}
             range={range}
+            manualOff={manualOff}
           />
         )}
       </Card>
