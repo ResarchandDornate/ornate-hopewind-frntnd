@@ -108,9 +108,8 @@ export default function DeviceDetailPage({ unitId = null, deviceId = null, embed
 
   // On a single-inverter page the curve must be that unit's, not the whole
   // site's — otherwise "Inverter 1" would plot all eight summed together.
-  // 1 Week asks for the readings themselves, so it draws the curve with its
-  // MF gaps instead of daily bars. 1 Month keeps the daily bars.
-  const generationQuery = useGeneration(range, id, unitId, range === "7d" ? "readings" : undefined);
+  // 1 Week, like 1 Month, is daily energy bars (the backend's default for 7d).
+  const generationQuery = useGeneration(range, id, unitId);
 
   // Manual-off windows for the Generation chart: acknowledged Shutdown until
   // the next acknowledged Start (or now). Staff-only endpoint - for anyone
@@ -328,7 +327,6 @@ export default function DeviceDetailPage({ unitId = null, deviceId = null, embed
             bucket={generationQuery.data?.bucket}
             range={range}
             manualOff={manualOff}
-            histogram={range === "7d"}
           />
         )}
       </Card>
