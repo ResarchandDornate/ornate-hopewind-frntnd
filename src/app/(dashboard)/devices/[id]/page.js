@@ -30,7 +30,7 @@ import {
 } from "@/components/ui";
 import { useDeviceUnits, useEnergySummary, useSiteSummary } from "@/hooks/useDevices";
 import { useGeneration } from "@/hooks/useDevices";
-import { fetchDevice, fetchInverterCommands, fetchReadings } from "@/lib/devicesApi";
+import { CHART_INTERVAL_MINUTES, fetchDevice, fetchInverterCommands, fetchReadings } from "@/lib/devicesApi";
 import {
   computeStatus,
   formatFaultBitmask,
@@ -100,6 +100,7 @@ export default function DeviceDetailPage({ unitId = null, deviceId = null, embed
         range,
         page_size: 1000,
         ordering: "-timestamp",
+        interval: CHART_INTERVAL_MINUTES,
         ...(unitId != null ? { inverter_id: unitId } : {}),
       }),
     refetchInterval: 20000,

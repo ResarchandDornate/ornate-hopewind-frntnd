@@ -15,6 +15,12 @@ const qs = (params = {}) => {
 // ---- Dashboard ----
 export const fetchOverview = () => getData("/devices/devices/overview/");
 
+// Charts draw one reading per 15 minutes. The logger reported every minute
+// until 4 Dec and every 15 minutes since; the backend's ?interval=15 keeps the
+// first reading in each 15-minute slot so both stretches draw alike. Nothing
+// is deleted - exports omit `interval` and still get every row.
+export const CHART_INTERVAL_MINUTES = 15;
+
 export const fetchGeneration = (range = "24h", deviceId, inverterId = null, detail) =>
   getData(
     `/devices/devices/generation/${qs({
@@ -22,6 +28,7 @@ export const fetchGeneration = (range = "24h", deviceId, inverterId = null, deta
       device: deviceId,
       ...(inverterId != null ? { inverter_id: inverterId } : {}),
       ...(detail ? { detail } : {}),
+      interval: CHART_INTERVAL_MINUTES,
     })}`
   );
 

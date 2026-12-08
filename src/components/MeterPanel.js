@@ -7,7 +7,7 @@ import { Gauge } from "lucide-react";
 import CsvDateExport from "@/components/CsvDateExport";
 import TrendChart from "@/components/charts/TrendChart";
 import { Card, EmptyState, ErrorState, LoadingBlock } from "@/components/ui";
-import { fetchMeter } from "@/lib/devicesApi";
+import { CHART_INTERVAL_MINUTES, fetchMeter } from "@/lib/devicesApi";
 import { formatDateTime, formatEnergy, formatNumber, formatPower } from "@/lib/format";
 import { queryKeys } from "@/lib/queryKeys";
 
@@ -111,7 +111,7 @@ export default function MeterPanel({ deviceId, range = "24h" }) {
   const [meterId, setMeterId] = useState(null);
   const query = useQuery({
     queryKey: queryKeys.devices.meter(deviceId, range),
-    queryFn: () => fetchMeter(deviceId, range),
+    queryFn: () => fetchMeter(deviceId, range, { interval: CHART_INTERVAL_MINUTES }),
     enabled: Boolean(deviceId),
     refetchInterval: 30000,
   });
