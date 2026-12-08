@@ -7,6 +7,8 @@ import {
   Bar,
   BarChart,
   CartesianGrid,
+  ReferenceArea,
+  ReferenceLine,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -25,6 +27,11 @@ import ChartTooltip from "@/components/charts/ChartTooltip";
 // cannot silently drift from the chart's actual margin/YAxis width.
 const CHART_MARGIN = { top: 8, right: 8, left: 0, bottom: 0 };
 const Y_AXIS_WIDTH = 64;
+
+// Shading for MF (manual function) gaps: the stretches an operator switched the
+// inverter off by command. Drawn behind the curve so the curve is unchanged.
+const MF_COLOR = "#64748b";
+const MF_LABEL = { value: "MF", position: "insideTop", fill: MF_COLOR, fontSize: 11, fontWeight: 700 };
 
 /**
  * Power at time `t`, linearly interpolated between the two bucketed points
@@ -237,6 +244,35 @@ export default function GenerationChart({
     [data]
   );
 
+  // MF gaps on the time axis (1 Day): each command window, clipped to the
+  // visible window. Shaded even where no reading landed inside it.
+  const mfTimeAreas = useMemo(() => {
+    if (!timeAxis || !manualOff.length) return [];
+    const [lo, hi] = timeAxis.domain;
+    return manualOff
+      .map((w) => ({ x1: Math.max(w.from, lo), x2: Math.min(w.to, hi) }))
+      .filter((area) => area.x1 < area.x2);
+  }, [manualOff, timeAxis]);
+
+  // MF gaps on the evenly spaced axis: runs of consecutive readings that fall
+  // inside a command window, addressed by their (date + minute, so unique) labels.
+  const mfIndexAreas = useMemo(() => {
+    if (!manualOff.length) return [];
+    const areas = [];
+    let run = null;
+    for (const point of indexData) {
+      if (inManualOff(manualOff, point.t)) {
+        if (run) run.x2 = point.label;
+        else run = { x1: point.label, x2: point.label };
+      } else if (run) {
+        areas.push(run);
+        run = null;
+      }
+    }
+    if (run) areas.push(run);
+    return areas;
+  }, [manualOff, indexData]);
+
   if (!data.length) {
     return (
       <EmptyState
@@ -320,6 +356,30 @@ export default function GenerationChart({
               content={<ChartTooltip accent="#f97316" />}
               formatter={(value, _name, item) => [powerText(value, item?.payload?.t), "Power"]}
             />
+            {mfIndexAreas.map((area) =>
+              area.x1 === area.x2 ? (
+                // A single reading inside the window has no width to shade.
+                <ReferenceLine
+                  key={`mf-${area.x1}`}
+                  x={area.x1}
+                  stroke={MF_COLOR}
+                  strokeDasharray="4 3"
+                  label={MF_LABEL}
+                />
+              ) : (
+                <ReferenceArea
+                  key={`mf-${area.x1}`}
+                  x1={area.x1}
+                  x2={area.x2}
+                  fill={MF_COLOR}
+                  fillOpacity={0.15}
+                  stroke={MF_COLOR}
+                  strokeOpacity={0.4}
+                  strokeDasharray="4 3"
+                  label={MF_LABEL}
+                />
+              )
+            )}
             <Area
               type="monotone"
               dataKey="power"
@@ -383,6 +443,19 @@ export default function GenerationChart({
             {/* No <Tooltip> here: the custom crosshair below tracks the curve
                 continuously between points, which Recharts' own tooltip
                 (nearest-point snapping only) cannot do. */}
+            {mfTimeAreas.map((area) => (
+              <ReferenceArea
+                key={`mf-${area.x1}`}
+                x1={area.x1}
+                x2={area.x2}
+                fill={MF_COLOR}
+                fillOpacity={0.15}
+                stroke={MF_COLOR}
+                strokeOpacity={0.4}
+                strokeDasharray="4 3"
+                label={MF_LABEL}
+              />
+            ))}
             <Area
               // Minute data is dense and real: `monotone` would spend effort
               // smoothing away the very transients — a cloud passing, a unit
