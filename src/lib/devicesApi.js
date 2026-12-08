@@ -15,12 +15,13 @@ const qs = (params = {}) => {
 // ---- Dashboard ----
 export const fetchOverview = () => getData("/devices/devices/overview/");
 
-export const fetchGeneration = (range = "24h", deviceId, inverterId = null) =>
+export const fetchGeneration = (range = "24h", deviceId, inverterId = null, detail) =>
   getData(
     `/devices/devices/generation/${qs({
       range,
       device: deviceId,
       ...(inverterId != null ? { inverter_id: inverterId } : {}),
+      ...(detail ? { detail } : {}),
     })}`
   );
 

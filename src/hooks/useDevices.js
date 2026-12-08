@@ -31,10 +31,10 @@ export function useOverview() {
   });
 }
 
-export function useGeneration(range = "24h", deviceId, inverterId = null) {
+export function useGeneration(range = "24h", deviceId, inverterId = null, detail) {
   return useQuery({
-    queryKey: queryKeys.generation(range, deviceId, inverterId),
-    queryFn: () => fetchGeneration(range, deviceId, inverterId),
+    queryKey: queryKeys.generation(range, deviceId, inverterId, detail),
+    queryFn: () => fetchGeneration(range, deviceId, inverterId, detail),
     refetchInterval: 60000,
   });
 }

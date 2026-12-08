@@ -108,7 +108,9 @@ export default function DeviceDetailPage({ unitId = null, deviceId = null, embed
 
   // On a single-inverter page the curve must be that unit's, not the whole
   // site's — otherwise "Inverter 1" would plot all eight summed together.
-  const generationQuery = useGeneration(range, id, unitId);
+  // 1 Week asks for the readings themselves, so it draws the curve with its
+  // MF gaps instead of daily bars. 1 Month keeps the daily bars.
+  const generationQuery = useGeneration(range, id, unitId, range === "7d" ? "readings" : undefined);
 
   // Manual-off windows for the Generation chart: acknowledged Shutdown until
   // the next acknowledged Start (or now). Staff-only endpoint - for anyone
