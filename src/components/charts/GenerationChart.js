@@ -123,6 +123,9 @@ export default function GenerationChart({
   range = "24h",
   height = 320,
   manualOff = [],
+  // Draw the evenly spaced (index-axis) series as one bar per reading instead
+  // of an area - the device page's 1 Week tab. Same points, same MF shading.
+  histogram = false,
 }) {
   // Zero power while the inverter was switched off by command reads "MF"
   // (manual off), not "0 W".
@@ -330,6 +333,32 @@ export default function GenerationChart({
 
   const clearHover = () => setHover(null);
 
+  // MF shading for the evenly spaced axis, shared by the area and bar views.
+  const mfIndexMarks = mfIndexAreas.map((area) =>
+    area.x1 === area.x2 ? (
+      // A single reading inside the window has no width to shade.
+      <ReferenceLine
+        key={`mf-${area.x1}`}
+        x={area.x1}
+        stroke={MF_COLOR}
+        strokeDasharray="4 3"
+        label={MF_LABEL}
+      />
+    ) : (
+      <ReferenceArea
+        key={`mf-${area.x1}`}
+        x1={area.x1}
+        x2={area.x2}
+        fill={MF_COLOR}
+        fillOpacity={0.15}
+        stroke={MF_COLOR}
+        strokeOpacity={0.4}
+        strokeDasharray="4 3"
+        label={MF_LABEL}
+      />
+    )
+  );
+
   return (
     <div
       ref={containerRef}
@@ -340,7 +369,25 @@ export default function GenerationChart({
       onTouchEnd={clearHover}
     >
       <ResponsiveContainer width="100%" height={height}>
-        {indexAxis ? (
+        {indexAxis && histogram ? (
+          <BarChart
+            data={indexData}
+            margin={{ top: 8, right: 12, left: 0, bottom: 0 }}
+            barCategoryGap={1}
+          >
+            <CartesianGrid strokeDasharray="0" {...gridProps} />
+            <XAxis dataKey="label" {...axisProps} minTickGap={32} />
+            <YAxis {...axisProps} width={64} tickFormatter={(value) => formatPower(value)} />
+            <Tooltip
+              {...sharedTooltipProps}
+              content={<ChartTooltip accent="#f97316" />}
+              formatter={(value, _name, item) => [powerText(value, item?.payload?.t), "Power"]}
+            />
+            {mfIndexMarks}
+            {/* A missing reading (null power) simply has no bar. */}
+            <Bar dataKey="power" name="Power" fill="#f97316" isAnimationActive={false} />
+          </BarChart>
+        ) : indexAxis ? (
           <AreaChart data={indexData} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
             <defs>
               <linearGradient id="powerFillIndex" x1="0" y1="0" x2="0" y2="1">
@@ -356,30 +403,7 @@ export default function GenerationChart({
               content={<ChartTooltip accent="#f97316" />}
               formatter={(value, _name, item) => [powerText(value, item?.payload?.t), "Power"]}
             />
-            {mfIndexAreas.map((area) =>
-              area.x1 === area.x2 ? (
-                // A single reading inside the window has no width to shade.
-                <ReferenceLine
-                  key={`mf-${area.x1}`}
-                  x={area.x1}
-                  stroke={MF_COLOR}
-                  strokeDasharray="4 3"
-                  label={MF_LABEL}
-                />
-              ) : (
-                <ReferenceArea
-                  key={`mf-${area.x1}`}
-                  x1={area.x1}
-                  x2={area.x2}
-                  fill={MF_COLOR}
-                  fillOpacity={0.15}
-                  stroke={MF_COLOR}
-                  strokeOpacity={0.4}
-                  strokeDasharray="4 3"
-                  label={MF_LABEL}
-                />
-              )
-            )}
+            {mfIndexMarks}
             <Area
               type="monotone"
               dataKey="power"

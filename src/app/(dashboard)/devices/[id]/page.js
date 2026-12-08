@@ -328,6 +328,7 @@ export default function DeviceDetailPage({ unitId = null, deviceId = null, embed
             bucket={generationQuery.data?.bucket}
             range={range}
             manualOff={manualOff}
+            histogram={range === "7d"}
           />
         )}
       </Card>
