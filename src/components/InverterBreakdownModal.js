@@ -2,16 +2,17 @@
 
 import { useEffect } from "react";
 import Link from "next/link";
-import { X } from "lucide-react";
+import { ChevronRight, Gauge, Thermometer, X, Zap } from "lucide-react";
 
 import StatusBadge from "@/components/StatusBadge";
 import { unitStatus } from "@/components/UnitTable";
 
 /**
- * Every inverter behind one logger, side by side — opened from the KPI cards,
- * which show the site total / average. `focus` is the card that was clicked;
- * its column is highlighted so the figure on the card can be traced to the
- * inverters that make it up.
+ * Every inverter behind one logger — opened from the KPI cards, which show the
+ * site total / average. Laid out as one card per inverter (not a wide table)
+ * so nothing scrolls sideways and each value reads at a glance. `focus` is the
+ * card that was clicked: that metric is shown big on every inverter, with its
+ * share of the site total where a total makes sense.
  */
 
 const num = (value) =>
@@ -19,27 +20,26 @@ const num = (value) =>
     ? null
     : Number(value);
 
-const fmt = (value, digits = 1, suffix = "") => {
-  const n = num(value);
-  return n === null
-    ? "—"
-    : `${n.toLocaleString(undefined, { minimumFractionDigits: digits, maximumFractionDigits: digits })}${suffix}`;
+const fixed = (value, digits) =>
+  num(value) === null
+    ? null
+    : num(value).toLocaleString("en-IN", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+
+// Watts -> kW, keeping "no value" as null (null / 1000 would read as 0).
+const toKw = (watts) => (num(watts) === null ? null : num(watts) / 1000);
+
+// [value, unit] pairs so the number and its unit can be styled apart.
+const METRICS = {
+  power: { label: "Active power", read: (l) => [fixed(toKw(l.power), 2), "kW"], raw: (l) => num(l.power) },
+  yield: { label: "Today's yield", read: (l) => [fixed(l.today_energy_kwh, 2), "kWh"], raw: (l) => num(l.today_energy_kwh) },
+  efficiency: { label: "Efficiency", read: (l) => [fixed(l.efficiency, 2), "%"] },
+  temperature: { label: "Temperature", read: (l) => [fixed(l.internal_temperature, 1), "°C"] },
+  total: { label: "Total yield", read: (l) => [fixed(l.total_energy_kwh, 1), "kWh"] },
+  dc: { label: "DC power", read: (l) => [fixed(toKw(l.total_dc_power), 2), "kW"] },
+  pf: { label: "Power factor", read: (l) => [fixed(l.power_factor, 3), ""] },
+  hz: { label: "Frequency", read: (l) => [fixed(l.grid_frequency, 2), "Hz"] },
 };
-
-const kw = (watts) => (num(watts) === null ? "—" : `${(num(watts) / 1000).toFixed(2)} kW`);
-
-const temperatureOf = (latest) => latest?.internal_temperature ?? null;
-
-const COLUMNS = [
-  { key: "power", label: "Active power", focus: "power", cell: (l) => kw(l.power) },
-  { key: "today", label: "Today's yield", focus: "yield", cell: (l) => fmt(l.today_energy_kwh, 2, " kWh") },
-  { key: "total", label: "Total yield", cell: (l) => fmt(l.total_energy_kwh, 1, " kWh") },
-  { key: "eff", label: "Efficiency", focus: "efficiency", cell: (l) => fmt(l.efficiency, 2, " %") },
-  { key: "temp", label: "Temp", focus: "temperature", cell: (l) => fmt(temperatureOf(l), 1, " °C") },
-  { key: "dc", label: "DC power", cell: (l) => kw(l.total_dc_power) },
-  { key: "pf", label: "PF", cell: (l) => fmt(l.power_factor, 3) },
-  { key: "hz", label: "Frequency", cell: (l) => fmt(l.grid_frequency, 2, " Hz") },
-];
+const ORDER = ["power", "yield", "efficiency", "temperature", "total", "dc", "pf", "hz"];
 
 const TITLES = {
   power: "Active power by inverter",
@@ -49,7 +49,7 @@ const TITLES = {
 };
 
 function lastReading(timestamp) {
-  if (!timestamp) return "—";
+  if (!timestamp) return "no reading yet";
   return new Date(timestamp).toLocaleString("en-IN", {
     timeZone: "Asia/Kolkata",
     day: "2-digit",
@@ -57,6 +57,93 @@ function lastReading(timestamp) {
     hour: "2-digit",
     minute: "2-digit",
   });
+}
+
+function Value({ pair, size = "base" }) {
+  const [value, unit] = pair;
+  if (value === null) return <span className="text-slate-400">—</span>;
+  const big = size === "lg";
+  return (
+    <span className="tabular-nums">
+      <span className={big ? "text-3xl font-semibold text-slate-900" : "text-base font-semibold text-slate-900"}>
+        {value}
+      </span>
+      {unit && <span className={`ml-1 ${big ? "text-base" : "text-xs"} font-medium text-slate-500`}>{unit}</span>}
+    </span>
+  );
+}
+
+function SiteTile({ icon: Icon, label, pair, note, active }) {
+  return (
+    <div
+      className={`rounded-xl border px-4 py-3 ${
+        active ? "border-orange-400/60 bg-orange-500/10" : "border-(--border-solid) bg-(--background-flat)"
+      }`}
+    >
+      <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+        <Icon className={`h-3.5 w-3.5 ${active ? "text-orange-500" : ""}`} />
+        {label}
+      </div>
+      <div className="mt-1.5">
+        <Value pair={pair} />
+      </div>
+      <div className="mt-0.5 text-[11px] text-slate-500">{note}</div>
+    </div>
+  );
+}
+
+function InverterCard({ unit, focus, siteTotal, deviceId }) {
+  const latest = unit.latest || {};
+  const focused = METRICS[focus] || METRICS.power;
+  const raw = focused.raw ? focused.raw(latest) : null;
+  const share = siteTotal && raw !== null && siteTotal > 0 ? Math.round((raw / siteTotal) * 100) : null;
+  const rest = ORDER.filter((key) => key !== focus);
+
+  return (
+    <div className="rounded-xl border border-(--border-solid) bg-(--background-flat) p-4">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <div className="text-base font-semibold text-slate-900">Inverter {unit.unit_id}</div>
+          <div className="font-mono text-xs text-slate-500">S/N {unit.serial_number || "—"}</div>
+        </div>
+        <StatusBadge status={unitStatus(unit)} />
+      </div>
+
+      <div className="mt-4 rounded-lg bg-orange-500/10 px-4 py-3">
+        <div className="text-[11px] font-semibold uppercase tracking-wide text-orange-500">{focused.label}</div>
+        <div className="mt-1 flex items-baseline justify-between gap-2">
+          <Value pair={focused.read(latest)} size="lg" />
+          {share !== null && <span className="text-sm font-semibold text-slate-600">{share}% of site</span>}
+        </div>
+        {share !== null && (
+          <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-500/20">
+            <div className="h-full rounded-full bg-orange-500" style={{ width: `${Math.min(share, 100)}%` }} />
+          </div>
+        )}
+      </div>
+
+      <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-3">
+        {rest.map((key) => (
+          <div key={key}>
+            <dt className="text-[11px] font-medium uppercase tracking-wide text-slate-500">{METRICS[key].label}</dt>
+            <dd className="mt-0.5">
+              <Value pair={METRICS[key].read(latest)} />
+            </dd>
+          </div>
+        ))}
+      </dl>
+
+      <div className="mt-4 flex items-center justify-between border-t border-(--border-solid) pt-3 text-xs">
+        <span className="text-slate-500">Last reading: {lastReading(latest.timestamp)}</span>
+        <Link
+          href={`/devices/${deviceId}/unit/${unit.unit_id}`}
+          className="inline-flex items-center gap-0.5 font-semibold text-orange-500 hover:text-orange-600"
+        >
+          Open inverter <ChevronRight className="h-3.5 w-3.5" />
+        </Link>
+      </div>
+    </div>
+  );
 }
 
 export default function InverterBreakdownModal({ open, focus, units = [], summary, deviceId, onClose }) {
@@ -69,12 +156,8 @@ export default function InverterBreakdownModal({ open, focus, units = [], summar
 
   if (!open) return null;
 
-  const totals = {
-    power: summary?.powerW != null ? `${kw(summary.powerW)} total` : "—",
-    today: summary?.todayKwh != null ? `${fmt(summary.todayKwh, 2, " kWh")} total` : "—",
-    eff: summary?.efficiency != null ? `${fmt(summary.efficiency, 2, " %")} avg` : "—",
-    temp: summary?.temperature != null ? `${fmt(summary.temperature, 1, " °C")} avg` : "—",
-  };
+  const count = (n, what) => `${what} of ${n} inverter${n === 1 ? "" : "s"}`;
+  const siteTotal = focus === "power" ? summary?.powerW : focus === "yield" ? summary?.todayKwh : null;
 
   return (
     <div
@@ -83,18 +166,14 @@ export default function InverterBreakdownModal({ open, focus, units = [], summar
       aria-labelledby="inv-breakdown-title"
       className="fixed inset-0 z-[60] flex items-center justify-center p-4"
     >
-      <div
-        className="absolute inset-0 bg-slate-950/60 backdrop-blur-sm"
-        aria-hidden="true"
-        onClick={onClose}
-      />
-      <div className="relative flex max-h-[85vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-(--border-solid) bg-(--surface-solid) shadow-xl">
-        <div className="flex items-start justify-between gap-3 border-b border-(--border-solid) px-5 py-4">
+      <div className="absolute inset-0 bg-slate-950/60 backdrop-blur-sm" aria-hidden="true" onClick={onClose} />
+      <div className="relative flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-(--border-solid) bg-(--surface-solid) shadow-xl">
+        <div className="flex items-start justify-between gap-3 border-b border-(--border-solid) px-6 py-4">
           <div>
-            <h2 id="inv-breakdown-title" className="text-sm font-semibold tracking-tight text-slate-900">
+            <h2 id="inv-breakdown-title" className="text-lg font-semibold tracking-tight text-slate-900">
               {TITLES[focus] || "All inverters"}
             </h2>
-            <p className="mt-0.5 text-xs text-slate-500">
+            <p className="mt-0.5 text-sm text-slate-500">
               {units.length} inverter{units.length === 1 ? "" : "s"} on this datalogger · latest reading of each
             </p>
           </div>
@@ -105,86 +184,59 @@ export default function InverterBreakdownModal({ open, focus, units = [], summar
             aria-label="Close"
             className="rounded-lg p-1.5 text-slate-500 transition hover:bg-(--background-flat) hover:text-slate-900"
           >
-            <X className="h-4 w-4" />
+            <X className="h-5 w-5" />
           </button>
         </div>
 
-        <div className="overflow-auto px-2 py-2">
-          <table className="min-w-full text-sm">
-            <thead>
-              <tr className="hud-label text-left">
-                <th className="px-3 py-2">Inverter</th>
-                <th className="px-3 py-2">Status</th>
-                {COLUMNS.map((c) => (
-                  <th
-                    key={c.key}
-                    className={`whitespace-nowrap px-3 py-2 text-right ${
-                      c.focus && c.focus === focus ? "text-orange-500" : ""
-                    }`}
-                  >
-                    {c.label}
-                  </th>
-                ))}
-                <th className="whitespace-nowrap px-3 py-2 text-right">Last reading</th>
-                <th className="px-3 py-2" />
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {units.map((unit) => {
-                const latest = unit.latest || {};
-                return (
-                  <tr key={unit.unit_id} className="hover:bg-slate-50/70">
-                    <td className="whitespace-nowrap px-3 py-2.5">
-                      <div className="font-semibold text-slate-900">Inverter {unit.unit_id}</div>
-                      <div className="font-mono text-[11px] text-slate-400">{unit.serial_number || "—"}</div>
-                    </td>
-                    <td className="px-3 py-2.5">
-                      <StatusBadge status={unitStatus(unit)} />
-                    </td>
-                    {COLUMNS.map((c) => (
-                      <td
-                        key={c.key}
-                        className={`whitespace-nowrap px-3 py-2.5 text-right tabular-nums ${
-                          c.focus && c.focus === focus
-                            ? "bg-orange-500/5 font-semibold text-slate-900"
-                            : "text-slate-600"
-                        }`}
-                      >
-                        {c.cell(latest)}
-                      </td>
-                    ))}
-                    <td className="whitespace-nowrap px-3 py-2.5 text-right text-xs text-slate-500">
-                      {lastReading(latest.timestamp)}
-                    </td>
-                    <td className="px-3 py-2.5 text-right">
-                      <Link
-                        href={`/devices/${deviceId}/unit/${unit.unit_id}`}
-                        className="text-xs font-semibold text-orange-500 hover:text-orange-600"
-                      >
-                        View
-                      </Link>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-            <tfoot>
-              <tr className="border-t border-(--border-solid) text-xs font-semibold text-slate-900">
-                <td className="px-3 py-2.5" colSpan={2}>
-                  Site
-                </td>
-                {COLUMNS.map((c) => (
-                  <td key={c.key} className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums">
-                    {totals[c.key] ?? ""}
-                  </td>
-                ))}
-                <td colSpan={2} />
-              </tr>
-            </tfoot>
-          </table>
-          <p className="px-3 pb-2 pt-1 text-[11px] text-slate-400">
-            Site power, efficiency and temperature use inverters heard from in the last 30 minutes;
-            today&apos;s yield adds every inverter that reported today.
+        <div className="overflow-y-auto px-6 py-5">
+          <div className="hud-label mb-2">Site</div>
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+            <SiteTile
+              icon={Zap}
+              label="Active power"
+              active={focus === "power"}
+              pair={[summary?.powerW != null ? (summary.powerW / 1000).toFixed(2) : null, "kW"]}
+              note={count(summary?.powerCount ?? 0, "Total")}
+            />
+            <SiteTile
+              icon={Gauge}
+              label="Today's yield"
+              active={focus === "yield"}
+              pair={[summary?.todayKwh != null ? summary.todayKwh.toFixed(2) : null, "kWh"]}
+              note={count(summary?.todayCount ?? 0, "Total")}
+            />
+            <SiteTile
+              icon={Gauge}
+              label="Efficiency"
+              active={focus === "efficiency"}
+              pair={[summary?.efficiency != null ? summary.efficiency.toFixed(2) : null, "%"]}
+              note={count(summary?.efficiencyCount ?? 0, "Average")}
+            />
+            <SiteTile
+              icon={Thermometer}
+              label="Temperature"
+              active={focus === "temperature"}
+              pair={[summary?.temperature != null ? summary.temperature.toFixed(1) : null, "°C"]}
+              note={count(summary?.temperatureCount ?? 0, "Average")}
+            />
+          </div>
+
+          <div className="hud-label mb-2 mt-6">Inverters</div>
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            {units.map((unit) => (
+              <InverterCard
+                key={unit.unit_id}
+                unit={unit}
+                focus={focus}
+                siteTotal={siteTotal}
+                deviceId={deviceId}
+              />
+            ))}
+          </div>
+
+          <p className="mt-4 text-xs text-slate-500">
+            Site power, efficiency and temperature use inverters heard from in the last 30 minutes; today&apos;s
+            yield adds every inverter that reported today. &quot;—&quot; means the inverter does not send that value.
           </p>
         </div>
       </div>
