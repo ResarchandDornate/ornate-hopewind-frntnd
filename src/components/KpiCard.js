@@ -14,11 +14,23 @@ const ACCENTS = {
   slate: { bg: "bg-slate-100", text: "text-slate-700" },
 };
 
-export default function KpiCard({ label, value, unit, icon: Icon, accent = "orange", hint, loading }) {
+export default function KpiCard({ label, value, unit, icon: Icon, accent = "orange", hint, loading, onClick }) {
   const a = ACCENTS[accent] || ACCENTS.orange;
+  // With onClick the whole card is a button (keyboard and screen-reader
+  // reachable); without it, exactly the plain card it always was.
+  const Wrapper = onClick ? "button" : "div";
+  const clickable = onClick
+    ? {
+        type: "button",
+        onClick,
+        "aria-haspopup": "dialog",
+        className:
+          "glass glass-hover w-full cursor-pointer rounded-xl p-4 text-left transition focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-400",
+      }
+    : { className: "glass glass-hover rounded-xl p-4" };
 
   return (
-    <div className="glass glass-hover rounded-xl p-4">
+    <Wrapper {...clickable}>
       <div className="mb-3 flex items-start justify-between gap-3">
         <p className="hud-label pt-1">{label}</p>
         {Icon && (
@@ -38,6 +50,6 @@ export default function KpiCard({ label, value, unit, icon: Icon, accent = "oran
       )}
 
       {hint && <p className="mt-2 text-xs text-slate-500">{hint}</p>}
-    </div>
+    </Wrapper>
   );
 }

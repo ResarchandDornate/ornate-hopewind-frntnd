@@ -12,6 +12,7 @@ import PowerConversionChart from "@/components/charts/PowerConversionChart";
 import { StringCurrentChart, StringPowerBar } from "@/components/charts/StringCharts";
 import TrendChart from "@/components/charts/TrendChart";
 import InverterControl from "@/components/InverterControl";
+import InverterBreakdownModal from "@/components/InverterBreakdownModal";
 import KpiCard from "@/components/KpiCard";
 import MeterPanel from "@/components/MeterPanel";
 import ParameterPanels from "@/components/ParameterPanels";
@@ -184,6 +185,7 @@ export default function DeviceDetailPage({ unitId = null, deviceId = null, embed
   // Only on the datalogger view. On a single inverter these would describe its
   // siblings, which is not what the page is about.
   const unitsQuery = useDeviceUnits(unitId == null ? id : null);
+  const [breakdown, setBreakdown] = useState(null); // focused card, or null when closed
   const siteQuery = useSiteSummary(unitId == null ? id : null);
   const units = unitsQuery.data?.units ?? [];
   // A logger fronting exactly one inverter is the common small-site case — the
@@ -220,6 +222,9 @@ export default function DeviceDetailPage({ unitId = null, deviceId = null, embed
   // reported last, so the KPI cards would describe one machine as if it were
   // the site. There they total / average every inverter instead.
   const fleet = showUnitList ? summarizeUnits(units, indiaDate) : null;
+  // Clicking a card opens every inverter's figures - only where the card is a
+  // site total, i.e. on a logger with several inverters.
+  const openBreakdown = (focus) => (fleet ? () => setBreakdown(focus) : undefined);
   const todayYield = fleet ? fleet.todayKwh : latest?.today_energy_kwh ?? todayAggregate;
   const status = device ? computeStatus(device, latest) : "unknown";
   // Utility three-phase inverters report line voltage (Uab/Ubc/Uca); smaller
@@ -283,6 +288,7 @@ export default function DeviceDetailPage({ unitId = null, deviceId = null, embed
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <KpiCard
           label="Active Power"
+          onClick={openBreakdown("power")}
           value={power.value}
           unit={power.unit}
           icon={Zap}
@@ -291,6 +297,7 @@ export default function DeviceDetailPage({ unitId = null, deviceId = null, embed
         />
         <KpiCard
           label="Today's Yield"
+          onClick={openBreakdown("yield")}
           value={todayYield != null ? formatNumber(todayYield, 2) : "—"}
           unit="kWh"
           icon={Gauge}
@@ -300,6 +307,7 @@ export default function DeviceDetailPage({ unitId = null, deviceId = null, embed
         />
         <KpiCard
           label="Efficiency"
+          onClick={openBreakdown("efficiency")}
           value={efficiency != null ? formatNumber(efficiency, 2) : "—"}
           unit="%"
           icon={Gauge}
@@ -320,6 +328,7 @@ export default function DeviceDetailPage({ unitId = null, deviceId = null, embed
           // the reading it wanted sat one field away. Heatsink stays first
           // in the chain for models that do report it.
           label="Inverter Temp"
+          onClick={openBreakdown("temperature")}
           value={formatTemperature(temperature)}
           icon={Thermometer}
           accent={hasActiveFault(latest) ? "red" : "green"}
@@ -330,6 +339,15 @@ export default function DeviceDetailPage({ unitId = null, deviceId = null, embed
           }
         />
       </div>
+
+      <InverterBreakdownModal
+        open={fleet != null && breakdown != null}
+        focus={breakdown}
+        units={units}
+        summary={fleet}
+        deviceId={id}
+        onClose={() => setBreakdown(null)}
+      />
 
       {showUnitList && (
         <Card
