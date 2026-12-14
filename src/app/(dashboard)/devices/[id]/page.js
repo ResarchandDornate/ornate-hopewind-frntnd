@@ -59,6 +59,45 @@ const RANGES = [
  * `embedded` renders the same content inside another page (Analytics), for the
  * device given by `deviceId`, without the top bar or the back link.
  */
+const toNum = (value) => (value === null || value === undefined || value === "" ? null : Number(value));
+const mean = (values) => (values.length ? values.reduce((a, b) => a + b, 0) / values.length : null);
+
+// Site-level KPIs for a logger with several inverters, from /units.
+// Live values (power, efficiency, temperature) use only inverters heard from in
+// the last LIVE_WINDOW_MS: one that has stopped reporting must not keep adding
+// its last power. Two send intervals (15 min each), so a send arriving a few
+// seconds late does not drop the total to zero.
+// Today's yield adds every inverter that has reported today.
+const LIVE_WINDOW_MS = 30 * 60 * 1000;
+function summarizeUnits(units, indiaDate) {
+  const now = Date.now();
+  const online = units.filter(
+    (u) => u.latest?.timestamp && now - new Date(u.latest.timestamp).getTime() <= LIVE_WINDOW_MS,
+  );
+  const powers = online.map((u) => toNum(u.latest.power)).filter((v) => v !== null && !Number.isNaN(v));
+  const effs = online
+    .map((u) => toNum(u.latest.efficiency))
+    .filter((v) => v !== null && !Number.isNaN(v) && v > 0);
+  const temps = online
+    .map((u) => toNum(u.latest.internal_temperature))
+    .filter((v) => v !== null && !Number.isNaN(v));
+  const today = indiaDate.format(new Date());
+  const todays = units
+    .filter((u) => u.latest?.timestamp && indiaDate.format(new Date(u.latest.timestamp)) === today)
+    .map((u) => toNum(u.latest.today_energy_kwh))
+    .filter((v) => v !== null && !Number.isNaN(v));
+  return {
+    powerW: powers.reduce((a, b) => a + b, 0),
+    powerCount: powers.length,
+    efficiency: mean(effs),
+    efficiencyCount: effs.length,
+    temperature: mean(temps),
+    temperatureCount: temps.length,
+    todayKwh: todays.length ? todays.reduce((a, b) => a + b, 0) : null,
+    todayCount: todays.length,
+  };
+}
+
 export default function DeviceDetailPage({ unitId = null, deviceId = null, embedded = false }) {
   const params = useParams();
   const id = deviceId != null ? String(deviceId) : params.id;
@@ -177,12 +216,20 @@ export default function DeviceDetailPage({ unitId = null, deviceId = null, embed
   const todayAggregate = (yieldQuery.data?.points ?? []).find(
     (point) => indiaDate.format(new Date(point.time)) === indiaDate.format(new Date())
   )?.energy_kwh;
-  const todayYield = latest?.today_energy_kwh ?? todayAggregate;
+  // On a logger with several inverters, `latest` is just whichever inverter
+  // reported last, so the KPI cards would describe one machine as if it were
+  // the site. There they total / average every inverter instead.
+  const fleet = showUnitList ? summarizeUnits(units, indiaDate) : null;
+  const todayYield = fleet ? fleet.todayKwh : latest?.today_energy_kwh ?? todayAggregate;
   const status = device ? computeStatus(device, latest) : "unknown";
   // Utility three-phase inverters report line voltage (Uab/Ubc/Uca); smaller
   // devices report phase-to-neutral. Chart whichever actually arrived.
   const usesLineVoltage = latest?.voltage_ab !== null && latest?.voltage_ab !== undefined;
-  const power = splitPower(latest?.power);
+  const power = splitPower(fleet ? fleet.powerW : latest?.power);
+  const efficiency = fleet ? fleet.efficiency : latest?.efficiency;
+  const temperature = fleet
+    ? fleet.temperature
+    : latest?.heatsink_temperature ?? latest?.internal_temperature ?? latest?.temperature;
 
   if (deviceQuery.isLoading) {
     return frame(<LoadingBlock label="Loading device…" className="h-80" />, {
@@ -240,6 +287,7 @@ export default function DeviceDetailPage({ unitId = null, deviceId = null, embed
           unit={power.unit}
           icon={Zap}
           accent="orange"
+          hint={fleet ? `Total of ${fleet.powerCount} inverter${fleet.powerCount === 1 ? "" : "s"}` : undefined}
         />
         <KpiCard
           label="Today's Yield"
@@ -247,18 +295,21 @@ export default function DeviceDetailPage({ unitId = null, deviceId = null, embed
           unit="kWh"
           icon={Gauge}
           accent="indigo"
-          loading={latest?.today_energy_kwh == null && yieldQuery.isLoading}
+          loading={fleet ? unitsQuery.isLoading : latest?.today_energy_kwh == null && yieldQuery.isLoading}
+          hint={fleet ? `Total of ${fleet.todayCount} inverter${fleet.todayCount === 1 ? "" : "s"}` : undefined}
         />
         <KpiCard
           label="Efficiency"
-          value={latest?.efficiency != null ? formatNumber(latest.efficiency, 2) : "—"}
+          value={efficiency != null ? formatNumber(efficiency, 2) : "—"}
           unit="%"
           icon={Gauge}
           accent="blue"
           hint={
-            latest?.grid_frequency != null
-              ? `${formatNumber(latest.grid_frequency, 2)} Hz`
-              : undefined
+            fleet
+              ? `Average of ${fleet.efficiencyCount} inverter${fleet.efficiencyCount === 1 ? "" : "s"}`
+              : latest?.grid_frequency != null
+                ? `${formatNumber(latest.grid_frequency, 2)} Hz`
+                : undefined
           }
         />
         <KpiCard
@@ -269,12 +320,14 @@ export default function DeviceDetailPage({ unitId = null, deviceId = null, embed
           // the reading it wanted sat one field away. Heatsink stays first
           // in the chain for models that do report it.
           label="Inverter Temp"
-          value={formatTemperature(
-            latest?.heatsink_temperature ?? latest?.internal_temperature ?? latest?.temperature,
-          )}
+          value={formatTemperature(temperature)}
           icon={Thermometer}
           accent={hasActiveFault(latest) ? "red" : "green"}
-          hint={latest?.device_status || undefined}
+          hint={
+            fleet
+              ? `Average of ${fleet.temperatureCount} inverter${fleet.temperatureCount === 1 ? "" : "s"}`
+              : latest?.device_status || undefined
+          }
         />
       </div>
 
