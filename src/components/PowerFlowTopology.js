@@ -355,8 +355,8 @@ export default function PowerFlowTopology({ fleet }) {
                   onClick={() => router.push(`/devices/${g.id}`)}
                 >
                   <StatusDot cx={14} cy={15} online={g.online} />
-                  <text x={26} y={19} fontSize={10} fontWeight={700} fill="#7dd3fc" letterSpacing="0.06em">
-                    DATALOGGER
+                  <text x={26} y={19} fontSize={10} fontWeight={700} fill="#7dd3fc" letterSpacing="0.03em">
+                    ORNATE DATALOGGER
                   </text>
                   <text x={12} y={35} fontSize={10.5} fontWeight={600} fill="#e2e8f0">
                     {truncate(g.name, 24)}

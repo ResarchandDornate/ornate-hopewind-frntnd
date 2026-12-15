@@ -92,7 +92,7 @@ export default function DashboardPage() {
 
         <Card
           title="Live power flow"
-          subtitle="Inverters → datalogger → site bus → grid. Click any inverter or logger to open it."
+          subtitle="Inverters → Ornate datalogger → site bus → grid. Click any inverter or logger to open it."
         >
           {fleetLoading ? (
             <LoadingBlock label="Loading topology…" />
