@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { useQueries } from "@tanstack/react-query";
 
@@ -10,34 +10,31 @@ import { formatPower, unitLabel } from "@/lib/format";
 import { queryKeys } from "@/lib/queryKeys";
 
 /**
- * Live single-line view of the whole fleet: every inverter -> its datalogger
- * -> the site AC bus -> the grid. A link animates only while power is really
- * flowing through it; an offline inverter's link goes grey and dashed, and an
- * online one at 0 W (night, standby) stays solid but still.
+ * Live plant view: every inverter -> its datalogger -> the site AC bus -> the
+ * grid, drawn as solid 3D equipment (lit front / top / side faces) rather than
+ * a tilted flat picture, so every label stays pin-sharp.
  *
- * Built from the same /units responses the device page polls (shared query
- * keys, so no extra load when both are open) and the same 20-minute online
- * rule as every status badge.
+ * A cable carries moving energy pulses only while power really flows through
+ * it; an offline unit's cable is dark and dashed. Online/offline comes from the
+ * backend's is_online (fresh data AND generation in the last 20 minutes).
+ * Glow is done with pre-blurred radial gradients, not SVG filters, so dozens
+ * of moving pulses stay cheap to animate.
  */
 
-const W = 1000;
-const ROW = 46;
-const GROUP_GAP = 26;
-const TOP = 30;
-const INV_X = 16;
-const INV_W = 220;
-const INV_H = 34;
-const HUB_X = 420;
-const HUB_W = 156;
-const HUB_H = 58;
-const BUS_X = 660;
-const BUS_W = 150;
-const BUS_H = 76;
-const GRID_X = 892;
+const W = 1120;
+const ROW = 60;
+const GROUP_GAP = 30;
+const TOP = 46;
+const D = 14; // depth of every block, in px along the oblique axis
+const DY = 0.72; // vertical rise per px of depth
+
+const INV = { x: 36, w: 236, h: 42 };
+const HUB = { x: 486, w: 184, h: 78 };
+const BUS = { x: 760, w: 176, h: 100 };
+const GRID_X = 1030;
 
 const SOLAR = "#f59e0b";
 const EXPORT = "#22c55e";
-const IDLE = "#475569";
 
 function isFresh(ts, now) {
   const t = ts ? new Date(ts).getTime() : NaN;
@@ -53,7 +50,6 @@ function buildModel(fleet, unitsById, now) {
         id: u.unit_id,
         label: unitLabel(u),
         serial: u.serial_number,
-        ratedW: u.rated_kw ? Number(u.rated_kw) * 1000 : null,
         online,
         power,
         faulted: Boolean(online && (u.latest?.hw_fault || u.latest?.active_faults?.length)),
@@ -63,14 +59,12 @@ function buildModel(fleet, unitsById, now) {
     return {
       id: device.id,
       name: device.name || device.serial_number,
-      serial: device.serial_number,
       online,
       units,
       power: units.reduce((s, u) => s + u.power, 0),
     };
   });
 
-  // Layout: each logger's inverters stacked, hub centred on its group.
   let y = TOP;
   for (const g of groups) {
     const rows = Math.max(g.units.length, 1);
@@ -80,52 +74,160 @@ function buildModel(fleet, unitsById, now) {
     g.y = y + (rows * ROW) / 2;
     y += rows * ROW + GROUP_GAP;
   }
-  const height = Math.max(y - GROUP_GAP + TOP, 260);
+  const height = Math.max(y - GROUP_GAP + TOP, 340);
   const total = groups.reduce((s, g) => s + g.power, 0);
-  const maxUnit = Math.max(1, ...groups.flatMap((g) => g.units.map((u) => u.power)));
-  const maxGroup = Math.max(1, ...groups.map((g) => g.power));
-  return { groups, height, busY: height / 2, total, maxUnit, maxGroup };
+  const units = groups.flatMap((g) => g.units);
+  return {
+    groups,
+    height,
+    busY: height / 2,
+    total,
+    maxUnit: Math.max(1, ...units.map((u) => u.power)),
+    maxGroup: Math.max(1, ...groups.map((g) => g.power)),
+    unitsOnline: units.filter((u) => u.online).length,
+    unitCount: units.length,
+    loggersOnline: groups.filter((g) => g.online).length,
+  };
 }
 
 function curve(x1, y1, x2, y2) {
-  const dx = (x2 - x1) * 0.5;
+  const dx = (x2 - x1) * 0.55;
   return `M${x1},${y1} C${x1 + dx},${y1} ${x2 - dx},${y2} ${x2},${y2}`;
 }
 
-/** One link. Flow speed and thickness follow its share of the peak. */
-function FlowLink({ d, power, peak, online, color }) {
-  const flowing = online && power > 0;
-  const frac = flowing ? Math.min(1, power / peak) : 0;
-  const width = flowing ? 1.6 + 3.4 * frac : 1.4;
-  const dur = `${(4.2 - 2.8 * frac).toFixed(2)}s`;
+/* ------------------------------------------------------------------ shapes */
+
+/**
+ * Solid block: front face at (x, y-h/2), top and right faces receding up-right.
+ * `tone` picks the face gradients defined in <defs>.
+ */
+function Block({ x, y, w, h, d = D, tone = "steel", rim, rimOn, children, onClick, label }) {
+  const top = y - h / 2;
+  const dy = d * DY;
+  return (
+    <g
+      onClick={onClick}
+      role={onClick ? "link" : undefined}
+      aria-label={label}
+      className={onClick ? "pf-node" : undefined}
+      style={onClick ? { cursor: "pointer" } : undefined}
+    >
+      {/* contact shadow */}
+      <ellipse cx={x + w / 2 + d / 2} cy={top + h + 5} rx={w / 2 + 14} ry={9} fill="url(#pf-shadow)" />
+      {/* right face */}
+      <polygon
+        points={`${x + w},${top} ${x + w + d},${top - dy} ${x + w + d},${top + h - dy} ${x + w},${top + h}`}
+        fill={`url(#pf-${tone}-side)`}
+      />
+      {/* top face */}
+      <polygon
+        points={`${x},${top} ${x + d},${top - dy} ${x + w + d},${top - dy} ${x + w},${top}`}
+        fill={`url(#pf-${tone}-top)`}
+      />
+      {/* front face */}
+      <rect x={x} y={top} width={w} height={h} fill={`url(#pf-${tone}-front)`} />
+      <rect x={x} y={top} width={w} height={h} fill="url(#pf-sheen)" />
+      {/* lit top edge */}
+      <line x1={x} y1={top + 0.5} x2={x + w} y2={top + 0.5} stroke="#fff" strokeOpacity={0.28} />
+      <line x1={x + w} y1={top} x2={x + w + d} y2={top - dy} stroke="#fff" strokeOpacity={0.14} />
+      {/* status rim along the base */}
+      {rim && (
+        <>
+          {rimOn && <rect x={x - 6} y={top + h - 6} width={w + 12} height={14} fill={`url(#pf-glow-${rim})`} />}
+          <rect x={x} y={top + h - 2.5} width={w} height={2.5} fill={rimOn ? RIM[rim] : "#334155"} />
+        </>
+      )}
+      <g transform={`translate(${x},${top})`}>{children}</g>
+    </g>
+  );
+}
+
+const RIM = { solar: SOLAR, export: EXPORT, cyan: "#38bdf8", red: "#ef4444" };
+
+function Led({ cx, cy, state }) {
+  const color = state === "fault" ? "#ef4444" : state === "on" ? "#22c55e" : "#475569";
   return (
     <g>
+      {state !== "off" && <circle cx={cx} cy={cy} r={8} fill={`url(#pf-glow-${state === "fault" ? "red" : "export"})`} className="pf-pulse" />}
+      <circle cx={cx} cy={cy} r={3.6} fill={color} />
+      <circle cx={cx - 1} cy={cy - 1} r={1.2} fill="#fff" opacity={state === "off" ? 0.15 : 0.6} />
+    </g>
+  );
+}
+
+/** Small LCD readout on an equipment front. */
+function Lcd({ x, y, w, h, text, tone }) {
+  const color = tone === "solar" ? "#fbbf24" : tone === "idle" ? "#94a3b8" : "#64748b";
+  return (
+    <g>
+      <rect x={x} y={y} width={w} height={h} rx={3} fill="#020617" stroke="#1e293b" />
+      <rect x={x + 1} y={y + 1} width={w - 2} height={h / 2} rx={2} fill="#fff" opacity={0.04} />
+      <text
+        x={x + w - 7}
+        y={y + h / 2 + 4.5}
+        textAnchor="end"
+        fontSize={12.5}
+        fontWeight={700}
+        fill={color}
+        style={{ fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", fontVariantNumeric: "tabular-nums" }}
+      >
+        {text}
+      </text>
+    </g>
+  );
+}
+
+/** A cable: dark tube + lit core; moving pulses only while power flows. */
+function Cable({ d, power, peak, online, color }) {
+  const flowing = online && power > 0;
+  const frac = flowing ? Math.min(1, power / peak) : 0;
+  const core = flowing ? 2 + 2.6 * frac : 1.6;
+  const dur = 4.4 - 2.8 * frac;
+  const glow = color === EXPORT ? "export" : "solar";
+  return (
+    <g>
+      <path d={d} fill="none" stroke="#020617" strokeWidth={core + 6} strokeLinecap="round" strokeOpacity={0.9} />
       <path
         d={d}
         fill="none"
-        stroke={online ? color : IDLE}
-        strokeOpacity={flowing ? 0.18 : online ? 0.45 : 0.6}
-        strokeWidth={flowing ? width + 6 : width}
-        strokeDasharray={online ? undefined : "4 6"}
+        stroke={flowing ? color : "#334155"}
+        strokeOpacity={flowing ? 0.55 : online ? 0.8 : 0.7}
+        strokeWidth={core}
         strokeLinecap="round"
+        strokeDasharray={online ? undefined : "3 6"}
       />
       {flowing && (
         <>
           <path
             d={d}
             fill="none"
-            stroke={color}
-            strokeWidth={width}
+            stroke="#fff"
+            strokeOpacity={0.55}
+            strokeWidth={Math.max(1, core / 2.4)}
             strokeLinecap="round"
-            strokeDasharray="10 14"
+            strokeDasharray="2 22"
             className="pf-dash"
-            style={{ animationDuration: dur }}
-            filter="url(#pf-glow)"
+            style={{ animationDuration: `${dur.toFixed(2)}s` }}
           />
-          {[0, 1, 2].map((i) => (
-            <circle key={i} r={2.2 + 1.8 * frac} fill="#fff" className="pf-particle" filter="url(#pf-glow)">
-              <animateMotion dur={dur} repeatCount="indefinite" path={d} begin={`-${(i * parseFloat(dur)) / 3}s`} />
-            </circle>
+          {[0, 1].map((i) => (
+            <g key={i} className="pf-particle">
+              {[0, 1, 2, 3].map((t) => (
+                <circle
+                  key={t}
+                  r={t === 0 ? 9 + 4 * frac : (3.2 + 1.6 * frac) * (1 - t * 0.22)}
+                  fill={t === 0 ? `url(#pf-glow-${glow})` : t === 1 ? "#fff" : color}
+                  opacity={t === 0 ? 1 : 1 - t * 0.25}
+                >
+                  <animateMotion
+                    dur={`${dur.toFixed(2)}s`}
+                    repeatCount="indefinite"
+                    path={d}
+                    begin={`-${((i * dur) / 2 + t * 0.07).toFixed(2)}s`}
+                    calcMode="linear"
+                  />
+                </circle>
+              ))}
+            </g>
           ))}
         </>
       )}
@@ -133,65 +235,98 @@ function FlowLink({ d, power, peak, online, color }) {
   );
 }
 
-/** Box with a darker offset "side" so it reads as a raised block. */
-function Block({ x, y, w, h, color, glow, children, onClick, label }) {
-  return (
-    <g
-      transform={`translate(${x},${y - h / 2})`}
-      onClick={onClick}
-      style={onClick ? { cursor: "pointer" } : undefined}
-      role={onClick ? "link" : undefined}
-      aria-label={label}
-      className={onClick ? "pf-node" : undefined}
-    >
-      <rect x={5} y={6} width={w} height={h} rx={9} fill="#020617" opacity={0.75} />
-      <rect
-        width={w}
-        height={h}
-        rx={9}
-        fill="url(#pf-block)"
-        stroke={color}
-        strokeOpacity={glow ? 0.9 : 0.45}
-        strokeWidth={glow ? 1.6 : 1}
-        filter={glow ? "url(#pf-soft)" : undefined}
-      />
-      {children}
-    </g>
-  );
-}
-
-function StatusDot({ cx, cy, online, faulted }) {
-  const fill = faulted ? "#ef4444" : online ? "#22c55e" : "#64748b";
+function Antenna({ x, y, online }) {
   return (
     <g>
-      {online && !faulted && <circle cx={cx} cy={cy} r={6} fill={fill} opacity={0.35} className="pf-pulse" />}
-      <circle cx={cx} cy={cy} r={3.5} fill={fill} />
+      <line x1={x} y1={y} x2={x} y2={y - 22} stroke="#94a3b8" strokeWidth={2} strokeLinecap="round" />
+      <circle cx={x} cy={y - 24} r={3} fill={online ? "#38bdf8" : "#475569"} />
+      {online &&
+        [9, 15, 21].map((r, i) => (
+          <path
+            key={r}
+            d={`M${x - r * 0.7},${y - 24 - r * 0.45} A${r},${r} 0 0 1 ${x + r * 0.7},${y - 24 - r * 0.45}`}
+            fill="none"
+            stroke="#38bdf8"
+            strokeWidth={1.6}
+            strokeLinecap="round"
+            className="pf-wave"
+            style={{ animationDelay: `${i * 0.35}s` }}
+          />
+        ))}
     </g>
   );
 }
 
-function GridTower({ x, y, active }) {
-  const c = active ? EXPORT : "#94a3b8";
+function GridTower({ x, y, active, total }) {
+  const front = active ? "#86efac" : "#94a3b8";
+  const back = active ? "#166534" : "#334155";
+  const legs = "M-26,70 L-8,-44 L8,-44 L26,70";
+  const arms = "M-40,-20 L40,-20 M-30,6 L30,6 M-8,-44 L0,-60 L8,-44";
+  const lattice =
+    "M-23,52 L18,30 M23,52 L-18,30 M-18,30 L13,6 M18,30 L-13,6 M-13,6 L5,-20 M13,6 L-5,-20 M-6,-20 L4,-44 M6,-20 L-4,-44";
   return (
     <g transform={`translate(${x},${y})`}>
-      {active && <circle r={58} fill={EXPORT} opacity={0.08} className="pf-pulse" />}
-      <ellipse cx={0} cy={50} rx={46} ry={9} fill="#020617" opacity={0.6} />
-      <g stroke={c} strokeWidth={2} fill="none" strokeLinejoin="round" filter={active ? "url(#pf-glow)" : undefined}>
-        <path d="M-22,48 L-6,-40 L6,-40 L22,48" />
-        <path d="M-34,-24 L34,-24 M-26,-4 L26,-4" />
-        <path d="M-16,20 L13,-4 M16,20 L-13,-4 M-11,-4 L4,-24 M11,-4 L-4,-24 M-19,44 L15,20 M19,44 L-15,20" strokeOpacity={0.7} />
-        <path d="M-6,-40 L0,-52 L6,-40" />
+      <ellipse cx={8} cy={74} rx={58} ry={11} fill="url(#pf-shadow)" />
+      {active && <circle cx={0} cy={0} r={92} fill="url(#pf-glow-export)" opacity={0.55} className="pf-pulse" />}
+      {/* rear frame, offset along the depth axis */}
+      <g transform={`translate(${D},${-D * DY})`} stroke={back} strokeWidth={2} fill="none" strokeLinejoin="round">
+        <path d={legs} />
+        <path d={arms} />
       </g>
-      <text y={74} textAnchor="middle" fontSize={13} fontWeight={700} fill="#e2e8f0">
-        Utility Grid
+      {/* depth struts */}
+      <g stroke={back} strokeWidth={1.4}>
+        {[
+          [-26, 70],
+          [26, 70],
+          [-40, -20],
+          [40, -20],
+          [-8, -44],
+          [8, -44],
+        ].map(([px, py]) => (
+          <line key={`${px}${py}`} x1={px} y1={py} x2={px + D} y2={py - D * DY} />
+        ))}
+      </g>
+      {/* front frame */}
+      <g stroke={front} strokeWidth={2.4} fill="none" strokeLinejoin="round" strokeLinecap="round">
+        <path d={legs} />
+        <path d={arms} />
+        <path d={lattice} strokeWidth={1.3} strokeOpacity={0.75} />
+      </g>
+      {/* insulators */}
+      {[-40, -30, 30, 40].map((px) => (
+        <g key={px}>
+          <line x1={px} y1={px === -30 || px === 30 ? 6 : -20} x2={px} y2={(px === -30 || px === 30 ? 6 : -20) + 9} stroke="#e2e8f0" strokeWidth={2.2} />
+          <circle cx={px} cy={(px === -30 || px === 30 ? 6 : -20) + 10} r={2.2} fill="#e2e8f0" />
+        </g>
+      ))}
+      {/* lines leaving the scene */}
+      {[
+        [40, -10],
+        [30, 16],
+      ].map(([px, py]) => (
+        <path
+          key={py}
+          d={`M${px},${py} Q${px + 40},${py + 18} ${px + 90},${py + 6}`}
+          fill="none"
+          stroke={active ? EXPORT : "#475569"}
+          strokeOpacity={0.7}
+          strokeWidth={1.4}
+        />
+      ))}
+      <text y={100} textAnchor="middle" fontSize={11} fontWeight={700} letterSpacing="0.14em" fill="#94a3b8">
+        UTILITY GRID
+      </text>
+      <text y={118} textAnchor="middle" fontSize={14} fontWeight={800} fill={active ? "#86efac" : "#64748b"}>
+        {active ? `${formatPower(total)} export` : "No export"}
       </text>
     </g>
   );
 }
 
+/* ------------------------------------------------------------------ scene */
+
 export default function PowerFlowTopology({ fleet }) {
   const router = useRouter();
-  const [mode, setMode] = useState("3d");
 
   const unitQueries = useQueries({
     queries: fleet.map((d) => ({
@@ -208,208 +343,295 @@ export default function PowerFlowTopology({ fleet }) {
 
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const model = useMemo(() => buildModel(fleet, unitsById, Date.now()), [fleet, stamp]);
+  return <Scene model={model} onOpen={(href) => router.push(href)} />;
+}
+
+export function Scene({ model, onOpen }) {
   const { groups, height, busY, total, maxUnit, maxGroup } = model;
   const exporting = total > 0;
-  const tilted = mode === "3d";
+  const busCy = busY;
 
   return (
-    <div>
-      <div className="mb-3 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-slate-500">
-        <Legend color={SOLAR} label="Inverter output" anim />
-        <Legend color={EXPORT} label="Export to grid" anim />
-        <Legend color={IDLE} label="Offline (no data 20 min)" dashed />
-        <div className="ml-auto inline-flex rounded-lg border border-(--border-solid) p-0.5">
-          {[
-            ["3d", "3D"],
-            ["flat", "Flat"],
-          ].map(([v, l]) => (
-            <button
-              key={v}
-              type="button"
-              onClick={() => setMode(v)}
-              className={`rounded-md px-2.5 py-1 text-xs font-semibold transition ${
-                mode === v ? "bg-orange-500 text-white" : "text-slate-500 hover:text-slate-800"
-              }`}
-            >
-              {l}
-            </button>
-          ))}
+    <div
+      className="relative overflow-hidden rounded-2xl border border-slate-800/80"
+      style={{
+        background:
+          "radial-gradient(120% 90% at 75% 10%, #172554 0%, #0b1224 45%, #050814 100%)",
+        boxShadow: "inset 0 1px 0 rgba(255,255,255,0.05), 0 20px 50px -20px rgba(2,6,23,0.6)",
+      }}
+    >
+      {/* header */}
+      <div className="relative z-10 flex flex-wrap items-center gap-3 border-b border-white/5 px-5 py-3">
+        <span className="inline-flex items-center gap-2 rounded-full bg-emerald-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-[0.14em] text-emerald-300 ring-1 ring-emerald-400/25">
+          <span className="relative flex h-2 w-2">
+            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-60" />
+            <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-400" />
+          </span>
+          Live
+        </span>
+        <span className="text-sm font-semibold tracking-tight text-slate-100">Plant single-line view</span>
+        <div className="ml-auto flex flex-wrap gap-2">
+          <Chip label="Generation" value={formatPower(total)} tone={exporting ? "amber" : "slate"} />
+          <Chip label="Inverters online" value={`${model.unitsOnline}/${model.unitCount}`} tone="emerald" />
+          <Chip label="Loggers online" value={`${model.loggersOnline}/${groups.length}`} tone="sky" />
         </div>
       </div>
 
-      <div
-        className="overflow-hidden rounded-xl"
-        style={{
-          background: "radial-gradient(ellipse at 70% 30%, #1e293b 0%, #0b1220 60%, #050912 100%)",
-          perspective: "1700px",
-        }}
-      >
-        <div
-          style={{
-            transform: tilted ? "rotateX(16deg) scale(0.97)" : "none",
-            transformOrigin: "50% 15%",
-            transition: "transform 600ms cubic-bezier(.2,.8,.2,1)",
-          }}
+      <div className="scroll-thin overflow-x-auto">
+        <svg
+          viewBox={`0 0 ${W} ${height}`}
+          className="block h-auto w-full"
+          style={{ minWidth: 760, fontFamily: "Inter, ui-sans-serif, system-ui, sans-serif" }}
+          shapeRendering="geometricPrecision"
+          textRendering="geometricPrecision"
         >
-          <svg viewBox={`0 0 ${W} ${height}`} className="block h-auto w-full" style={{ minWidth: 640 }}>
-            <defs>
-              <pattern id="pf-floor" width="32" height="32" patternUnits="userSpaceOnUse">
-                <path d="M32 0H0V32" fill="none" stroke="#334155" strokeOpacity="0.28" strokeWidth="1" />
-              </pattern>
-              <linearGradient id="pf-block" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#1e293b" />
-                <stop offset="100%" stopColor="#0f172a" />
-              </linearGradient>
-              <filter id="pf-glow" x="-50%" y="-50%" width="200%" height="200%">
-                <feGaussianBlur stdDeviation="2.4" result="b" />
-                <feMerge>
-                  <feMergeNode in="b" />
-                  <feMergeNode in="SourceGraphic" />
-                </feMerge>
-              </filter>
-              <filter id="pf-soft" x="-20%" y="-40%" width="140%" height="180%">
-                <feDropShadow dx="0" dy="0" stdDeviation="4" floodColor={SOLAR} floodOpacity="0.35" />
-              </filter>
-            </defs>
+          <Defs />
 
-            <rect width={W} height={height} fill="url(#pf-floor)" />
+          {/* perspective floor */}
+          <g opacity={0.9} mask="url(#pf-floor-fade)">
+            {Array.from({ length: 23 }, (_, i) => {
+              const fx = (i - 11) * 110;
+              return <line key={`v${i}`} x1={W / 2 + fx * 0.35} y1={0} x2={W / 2 + fx * 1.4} y2={height} stroke="#3b82f6" strokeOpacity={0.09} />;
+            })}
+            {Array.from({ length: 16 }, (_, i) => {
+              const fy = height * Math.pow(i / 15, 1.6);
+              return <line key={`h${i}`} x1={0} y1={fy} x2={W} y2={fy} stroke="#3b82f6" strokeOpacity={0.08} />;
+            })}
+          </g>
+          {exporting && <ellipse cx={BUS.x + BUS.w / 2} cy={busCy + 30} rx={260} ry={90} fill="url(#pf-glow-export)" opacity={0.25} />}
 
-            {/* links first, so blocks sit on top of them */}
-            {groups.map((g) =>
-              g.units.map((u) => (
-                <FlowLink
-                  key={`l-${g.id}-${u.id}`}
-                  d={curve(INV_X + INV_W, u.y, HUB_X, g.y)}
-                  power={u.power}
-                  peak={maxUnit}
-                  online={u.online}
-                  color={SOLAR}
-                />
-              )),
-            )}
-            {groups.map((g) => (
-              <FlowLink
-                key={`h-${g.id}`}
-                d={curve(HUB_X + HUB_W, g.y, BUS_X, busY)}
-                power={g.power}
-                peak={maxGroup}
-                online={g.online}
+          {/* column captions */}
+          {[
+            [INV.x, "INVERTERS"],
+            [HUB.x, "DATALOGGERS"],
+            [BUS.x, "AC COLLECTION"],
+          ].map(([cx, t]) => (
+            <text key={t} x={cx} y={22} fontSize={10} fontWeight={700} letterSpacing="0.18em" fill="#64748b">
+              {t}
+            </text>
+          ))}
+
+          {/* cables first, equipment on top */}
+          {groups.map((g) =>
+            g.units.map((u) => (
+              <Cable
+                key={`c-${g.id}-${u.id}`}
+                d={curve(INV.x + INV.w + D, u.y - (D * DY) / 2, HUB.x, g.y)}
+                power={u.power}
+                peak={maxUnit}
+                online={u.online}
                 color={SOLAR}
               />
-            ))}
-            <FlowLink
-              d={`M${BUS_X + BUS_W},${busY} L${GRID_X - 44},${busY}`}
-              power={total}
-              peak={total || 1}
-              online={exporting}
-              color={EXPORT}
+            )),
+          )}
+          {groups.map((g) => (
+            <Cable
+              key={`h-${g.id}`}
+              d={curve(HUB.x + HUB.w + D, g.y - (D * DY) / 2, BUS.x, busCy)}
+              power={g.power}
+              peak={maxGroup}
+              online={g.online}
+              color={SOLAR}
             />
+          ))}
+          <Cable
+            d={`M${BUS.x + BUS.w + 18},${busCy - 6} L${GRID_X - 30},${busCy - 6}`}
+            power={total}
+            peak={total || 1}
+            online={exporting}
+            color={EXPORT}
+          />
 
-            {groups.map((g) => (
-              <g key={`g-${g.id}`}>
-                {g.units.length === 0 && (
-                  <text x={INV_X + INV_W / 2} y={g.y + 4} textAnchor="middle" fontSize={11} fill="#64748b">
-                    No inverters reported
-                  </text>
-                )}
-                {g.units.map((u) => (
+          {groups.map((g) => (
+            <g key={`g-${g.id}`}>
+              {g.units.length === 0 && (
+                <text x={INV.x + INV.w / 2} y={g.y + 4} textAnchor="middle" fontSize={11} fill="#475569">
+                  No inverters reported
+                </text>
+              )}
+              {g.units.map((u) => {
+                const state = u.faulted ? "fault" : u.online ? "on" : "off";
+                return (
                   <Block
                     key={`u-${g.id}-${u.id}`}
-                    x={INV_X}
+                    x={INV.x}
                     y={u.y}
-                    w={INV_W}
-                    h={INV_H}
-                    color={u.faulted ? "#ef4444" : u.online ? SOLAR : "#475569"}
-                    glow={u.online && u.power > 0}
+                    w={INV.w}
+                    h={INV.h}
+                    tone={u.online ? "steel" : "dim"}
+                    rim={u.faulted ? "red" : "solar"}
+                    rimOn={u.faulted || (u.online && u.power > 0)}
                     label={u.label}
-                    onClick={() => router.push(`/devices/${g.id}/unit/${u.id}`)}
+                    onClick={() => onOpen(`/devices/${g.id}/unit/${u.id}`)}
                   >
-                    <StatusDot cx={14} cy={INV_H / 2} online={u.online} faulted={u.faulted} />
-                    <text x={26} y={14} fontSize={11} fontWeight={700} fill="#e2e8f0">
-                      {truncate(u.label, 18)}
+                    <Led cx={15} cy={INV.h / 2 - 1} state={state} />
+                    <text x={28} y={17} fontSize={12} fontWeight={700} fill={u.online ? "#f1f5f9" : "#94a3b8"}>
+                      {truncate(u.label, 17)}
                     </text>
-                    <text x={26} y={27} fontSize={9.5} fill="#94a3b8">
-                      {u.serial ? `SN ${u.serial}` : "—"}
+                    <text x={28} y={31} fontSize={9.5} fill="#64748b" style={{ fontFamily: "ui-monospace, Menlo, monospace" }}>
+                      {u.serial ? `SN ${u.serial}` : "SN —"}
                     </text>
-                    <text
-                      x={INV_W - 10}
-                      y={INV_H / 2 + 4}
-                      textAnchor="end"
-                      fontSize={12}
-                      fontWeight={700}
-                      fill={u.online ? (u.power > 0 ? "#fbbf24" : "#cbd5e1") : "#64748b"}
-                    >
-                      {u.online ? formatPower(u.power) : "Offline"}
-                    </text>
+                    <Lcd
+                      x={INV.w - 92}
+                      y={8}
+                      w={84}
+                      h={INV.h - 18}
+                      text={u.online ? formatPower(u.power) : "OFFLINE"}
+                      tone={u.online ? (u.power > 0 ? "solar" : "idle") : "off"}
+                    />
                   </Block>
-                ))}
+                );
+              })}
 
-                <Block
-                  x={HUB_X}
-                  y={g.y}
-                  w={HUB_W}
-                  h={HUB_H}
-                  color={g.online ? "#38bdf8" : "#475569"}
-                  glow={g.online && g.power > 0}
-                  label={g.name}
-                  onClick={() => router.push(`/devices/${g.id}`)}
-                >
-                  <StatusDot cx={14} cy={15} online={g.online} />
-                  <text x={26} y={19} fontSize={10} fontWeight={700} fill="#7dd3fc" letterSpacing="0.03em">
-                    ORNATE DATALOGGER
-                  </text>
-                  <text x={12} y={35} fontSize={10.5} fontWeight={600} fill="#e2e8f0">
-                    {truncate(g.name, 24)}
-                  </text>
-                  <text x={12} y={50} fontSize={11.5} fontWeight={700} fill={g.power > 0 ? "#fbbf24" : "#94a3b8"}>
-                    {g.online ? formatPower(g.power) : "Offline"}
-                  </text>
-                </Block>
-              </g>
+              <Antenna x={HUB.x + HUB.w - 24 + D / 2} y={g.y - HUB.h / 2 - (D * DY) / 2} online={g.online} />
+              <Block
+                x={HUB.x}
+                y={g.y}
+                w={HUB.w}
+                h={HUB.h}
+                tone={g.online ? "navy" : "dim"}
+                rim="cyan"
+                rimOn={g.online}
+                label={g.name}
+                onClick={() => onOpen(`/devices/${g.id}`)}
+              >
+                <Led cx={15} cy={16} state={g.online ? "on" : "off"} />
+                <text x={28} y={20} fontSize={9.5} fontWeight={800} letterSpacing="0.1em" fill="#7dd3fc">
+                  ORNATE DATALOGGER
+                </text>
+                <text x={12} y={41} fontSize={11.5} fontWeight={600} fill="#e2e8f0">
+                  {truncate(g.name, 25)}
+                </text>
+                <text x={12} y={63} fontSize={16} fontWeight={800} fill={g.power > 0 ? "#fbbf24" : "#64748b"}>
+                  {g.online ? formatPower(g.power) : "Offline"}
+                </text>
+                <text x={HUB.w - 10} y={63} textAnchor="end" fontSize={9.5} fill="#64748b">
+                  {g.units.length} inv
+                </text>
+              </Block>
+            </g>
+          ))}
+
+          <Block x={BUS.x} y={busCy} w={BUS.w} h={BUS.h} d={18} tone="emerald" rim="export" rimOn={exporting}>
+            {/* cooling fins on the right face */}
+            {Array.from({ length: 6 }, (_, i) => (
+              <line
+                key={i}
+                x1={BUS.w + 3 + i * 2.4}
+                y1={12 - i * 1.7}
+                x2={BUS.w + 3 + i * 2.4}
+                y2={BUS.h - 12 - i * 1.7}
+                stroke="#022c22"
+                strokeWidth={1.2}
+              />
             ))}
+            <text x={BUS.w / 2} y={22} textAnchor="middle" fontSize={9.5} fontWeight={800} letterSpacing="0.16em" fill="#86efac">
+              SITE AC BUS
+            </text>
+            <text x={BUS.w / 2} y={56} textAnchor="middle" fontSize={24} fontWeight={800} fill="#f8fafc" style={{ fontVariantNumeric: "tabular-nums" }}>
+              {formatPower(total)}
+            </text>
+            <rect x={BUS.w / 2 - 52} y={68} width={104} height={20} rx={10} fill={exporting ? "#052e16" : "#0f172a"} stroke={exporting ? "#22c55e" : "#334155"} strokeOpacity={0.6} />
+            <text x={BUS.w / 2} y={82} textAnchor="middle" fontSize={10} fontWeight={700} fill={exporting ? "#86efac" : "#64748b"}>
+              {exporting ? "EXPORTING" : "IDLE"}
+            </text>
+          </Block>
 
-            <Block x={BUS_X} y={busY} w={BUS_W} h={BUS_H} color={EXPORT} glow={exporting}>
-              <text x={BUS_W / 2} y={22} textAnchor="middle" fontSize={10} fontWeight={700} fill="#86efac" letterSpacing="0.08em">
-                SITE AC BUS
-              </text>
-              <text x={BUS_W / 2} y={47} textAnchor="middle" fontSize={20} fontWeight={800} fill="#f8fafc">
-                {formatPower(total)}
-              </text>
-              <text x={BUS_W / 2} y={65} textAnchor="middle" fontSize={9.5} fill="#94a3b8">
-                {exporting ? "Exporting to grid" : "No export"}
-              </text>
-            </Block>
+          <GridTower x={GRID_X + 16} y={busCy - 10} active={exporting} total={total} />
+        </svg>
+      </div>
 
-            <GridTower x={GRID_X + 4} y={busY - 8} active={exporting} />
-          </svg>
-        </div>
+      {/* legend */}
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-white/5 px-5 py-2.5 text-[11px] text-slate-400">
+        <LegendItem color={SOLAR} label="Inverter output (moving = power flowing)" />
+        <LegendItem color={EXPORT} label="Export to grid" />
+        <LegendItem color="#475569" dashed label="Offline · no generation for 20 min" />
+        <span className="ml-auto text-slate-500">Click any inverter or logger to open it</span>
       </div>
     </div>
+  );
+}
+
+function Chip({ label, value, tone }) {
+  const tones = {
+    amber: "text-amber-300 ring-amber-400/25 bg-amber-500/10",
+    emerald: "text-emerald-300 ring-emerald-400/25 bg-emerald-500/10",
+    sky: "text-sky-300 ring-sky-400/25 bg-sky-500/10",
+    slate: "text-slate-300 ring-slate-400/20 bg-slate-500/10",
+  };
+  return (
+    <span className={`inline-flex items-baseline gap-1.5 rounded-lg px-2.5 py-1 ring-1 ${tones[tone]}`}>
+      <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">{label}</span>
+      <span className="text-sm font-bold tabular-nums">{value}</span>
+    </span>
+  );
+}
+
+function LegendItem({ color, label, dashed }) {
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      <svg width="26" height="8" aria-hidden>
+        <line x1="1" y1="4" x2="25" y2="4" stroke={color} strokeWidth="3" strokeLinecap="round" strokeDasharray={dashed ? "3 4" : undefined} />
+      </svg>
+      {label}
+    </span>
+  );
+}
+
+function Defs() {
+  const faces = {
+    steel: { front: ["#334155", "#1e293b"], top: ["#64748b", "#475569"], side: ["#1e293b", "#0f172a"] },
+    dim: { front: ["#1e293b", "#111827"], top: ["#334155", "#1e293b"], side: ["#111827", "#0b1120"] },
+    navy: { front: ["#1e3a5f", "#0f2340"], top: ["#3b6a9a", "#2a5580"], side: ["#0f2340", "#081a30"] },
+    emerald: { front: ["#065f46", "#064e3b"], top: ["#10b981", "#059669"], side: ["#064e3b", "#022c22"] },
+  };
+  const glows = { solar: SOLAR, export: EXPORT, cyan: "#38bdf8", red: "#ef4444" };
+  return (
+    <defs>
+      {Object.entries(faces).map(([k, f]) => (
+        <g key={k}>
+          <linearGradient id={`pf-${k}-front`} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor={f.front[0]} />
+            <stop offset="100%" stopColor={f.front[1]} />
+          </linearGradient>
+          <linearGradient id={`pf-${k}-top`} x1="0" y1="1" x2="0" y2="0">
+            <stop offset="0%" stopColor={f.top[0]} />
+            <stop offset="100%" stopColor={f.top[1]} />
+          </linearGradient>
+          <linearGradient id={`pf-${k}-side`} x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0%" stopColor={f.side[0]} />
+            <stop offset="100%" stopColor={f.side[1]} />
+          </linearGradient>
+        </g>
+      ))}
+      <linearGradient id="pf-sheen" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stopColor="#fff" stopOpacity="0.09" />
+        <stop offset="45%" stopColor="#fff" stopOpacity="0" />
+      </linearGradient>
+      <radialGradient id="pf-shadow">
+        <stop offset="0%" stopColor="#000" stopOpacity="0.55" />
+        <stop offset="100%" stopColor="#000" stopOpacity="0" />
+      </radialGradient>
+      {Object.entries(glows).map(([k, c]) => (
+        <radialGradient key={k} id={`pf-glow-${k}`}>
+          <stop offset="0%" stopColor={c} stopOpacity="0.85" />
+          <stop offset="40%" stopColor={c} stopOpacity="0.28" />
+          <stop offset="100%" stopColor={c} stopOpacity="0" />
+        </radialGradient>
+      ))}
+      <linearGradient id="pf-fade" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stopColor="#fff" stopOpacity="0" />
+        <stop offset="35%" stopColor="#fff" stopOpacity="0.6" />
+        <stop offset="100%" stopColor="#fff" stopOpacity="1" />
+      </linearGradient>
+      <mask id="pf-floor-fade">
+        <rect width="100%" height="100%" fill="url(#pf-fade)" />
+      </mask>
+    </defs>
   );
 }
 
 function truncate(s, n) {
   if (!s) return "";
   return s.length > n ? `${s.slice(0, n - 1)}…` : s;
-}
-
-function Legend({ color, label, dashed, anim }) {
-  return (
-    <span className="inline-flex items-center gap-1.5">
-      <svg width="26" height="8" aria-hidden>
-        <line
-          x1="1"
-          y1="4"
-          x2="25"
-          y2="4"
-          stroke={color}
-          strokeWidth="2.5"
-          strokeLinecap="round"
-          strokeDasharray={dashed ? "3 4" : anim ? "6 5" : undefined}
-          className={anim ? "pf-dash" : undefined}
-        />
-      </svg>
-      {label}
-    </span>
-  );
 }

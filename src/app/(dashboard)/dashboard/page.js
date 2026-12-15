@@ -90,16 +90,14 @@ export default function DashboardPage() {
           />
         </div>
 
-        <Card
-          title="Live power flow"
-          subtitle="Inverters → Ornate datalogger → site bus → grid. Click any inverter or logger to open it."
-        >
-          {fleetLoading ? (
-            <LoadingBlock label="Loading topology…" />
-          ) : (
-            <PowerFlowTopology fleet={fleet} />
-          )}
-        </Card>
+        {/* Self-framed 3D scene with its own live header and legend. */}
+        {fleetLoading ? (
+          <Card title="Live power flow">
+            <LoadingBlock label="Loading plant view…" />
+          </Card>
+        ) : (
+          <PowerFlowTopology fleet={fleet} />
+        )}
 
         <Card
           title="Generation"

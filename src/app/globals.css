@@ -456,3 +456,14 @@ body {
 .scroll-thin::-webkit-scrollbar-track { background: transparent; }
 .scroll-thin::-webkit-scrollbar-thumb { background: transparent; border-radius: 9999px; }
 .scroll-thin:hover::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.35); }
+
+/* Power-flow datalogger antenna: signal arcs fading outward in turn. */
+@keyframes pf-wave-kf {
+  0% { opacity: 0; }
+  30% { opacity: 0.9; }
+  100% { opacity: 0; }
+}
+.pf-wave { animation: pf-wave-kf 1.8s ease-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .pf-wave { animation: none; opacity: 0.6; }
+}
