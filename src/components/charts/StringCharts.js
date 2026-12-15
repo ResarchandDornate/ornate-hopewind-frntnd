@@ -19,6 +19,7 @@ import { EmptyState } from "@/components/ui";
 import { CHROME, SERIES_COLORS, axisProps, gridProps, legendProps, seriesColor, tooltipProps } from "@/lib/chartTheme";
 import { formatBucketLabel, formatNumber, formatPower } from "@/lib/format";
 import ChartTooltip, { legible } from "@/components/charts/ChartTooltip";
+import { mergeUnitSeries } from "@/lib/unitSeries";
 
 /**
  * String-level DC monitoring — the reason per-string data is collected at all.
@@ -218,30 +219,17 @@ export function StringCurrentChart({ readings = [], metric = "current", height =
  * belong to the other inverter (connectNulls) so it stays continuous.
  */
 export function StringCurrentMultiChart({ groups = [], metric = "current", height = 440 }) {
-  const { data, lines } = useMemo(() => {
-    const rows = [];
-    const lines = [];
-    groups.forEach((group, groupIndex) => {
-      let count = 0;
-      for (const reading of group.rows) {
-        const strings = Array.isArray(reading.pv_strings) ? reading.pv_strings : [];
-        if (!strings.length) continue;
-        count = Math.max(count, strings.length);
-        const row = { t: new Date(reading.timestamp).getTime() };
-        strings.forEach((entry) => {
-          const value = entry?.[metric];
-          row[`g${groupIndex}pv${entry.index}`] =
-            value === null || value === undefined ? null : Number(value);
-        });
-        rows.push(row);
-      }
-      for (let i = 1; i <= count; i += 1) {
-        lines.push({ key: `g${groupIndex}pv${i}`, name: `${group.label} · PV${i}` });
-      }
-    });
-    rows.sort((a, b) => a.t - b.t);
-    return { data: rows, lines };
-  }, [groups, metric]);
+  const { data, lines } = useMemo(
+    () =>
+      mergeUnitSeries(groups, (reading) => {
+        const out = {};
+        for (const entry of Array.isArray(reading.pv_strings) ? reading.pv_strings : []) {
+          out[`PV${entry.index}`] = entry?.[metric];
+        }
+        return out;
+      }),
+    [groups, metric]
+  );
 
   if (!data.length || !lines.length) {
     return (
@@ -257,37 +245,30 @@ export function StringCurrentMultiChart({ groups = [], metric = "current", heigh
     <ResponsiveContainer width="100%" height={height}>
       <LineChart data={data} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
         <CartesianGrid strokeDasharray="0" {...gridProps} />
-        <XAxis
-          dataKey="t"
-          type="number"
-          scale="time"
-          domain={["dataMin", "dataMax"]}
-          tickFormatter={(value) => formatBucketLabel(new Date(value), "minute")}
-          {...axisProps}
-          minTickGap={32}
-        />
+        <XAxis dataKey="label" {...axisProps} minTickGap={48} />
         <YAxis {...axisProps} width={58} tickFormatter={(value) => formatNumber(value, 1)} />
         <Tooltip {...tooltipProps} content={<StringTooltip unit={unit} grouped />} />
         <Legend
           {...legendProps}
-          payload={lines.map((line, index) => ({
+          payload={lines.map((line) => ({
             value: line.name,
-            type: "line",
+            type: "plainline",
             id: line.key,
-            color: seriesColor(index),
+            color: line.color,
+            payload: { strokeDasharray: line.dash },
           }))}
         />
-        {lines.map((line, index) => (
+        {lines.map((line) => (
           <Line
             key={line.key}
             type="monotone"
             dataKey={line.key}
             name={line.name}
-            stroke={seriesColor(index)}
+            stroke={line.color}
             strokeWidth={2}
-            strokeDasharray={index >= SERIES_COLORS.length ? "6 4" : undefined}
+            strokeDasharray={line.dash}
             dot={false}
-            connectNulls
+            connectNulls={false}
             isAnimationActive={false}
           />
         ))}

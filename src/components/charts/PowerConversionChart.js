@@ -6,6 +6,8 @@ import {
   AreaChart,
   CartesianGrid,
   Legend,
+  Line,
+  LineChart,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -16,6 +18,7 @@ import { EmptyState } from "@/components/ui";
 import { SERIES_COLORS, axisProps, gridProps, legendProps, tooltipProps } from "@/lib/chartTheme";
 import { formatBucketLabel, formatPower } from "@/lib/format";
 import ChartTooltip from "@/components/charts/ChartTooltip";
+import { mergeUnitSeries } from "@/lib/unitSeries";
 
 /**
  * DC input against AC output.
@@ -102,6 +105,77 @@ export default function PowerConversionChart({ readings = [], height = 280 }) {
           points at a thermal or hardware problem.
         </p>
       )}
+    </>
+  );
+}
+
+/**
+ * DC input vs AC output for several inverters on one chart. Each inverter
+ * keeps one colour; AC is the solid line and DC the dashed one, so the gap
+ * between a same-coloured pair is that inverter's conversion loss.
+ */
+export function PowerConversionMultiChart({ groups = [], height = 320 }) {
+  const { data, lines } = useMemo(
+    () =>
+      mergeUnitSeries(groups, (reading) => ({
+        AC: reading.power,
+        DC: reading.total_dc_power,
+      })),
+    [groups]
+  );
+  // Order inside each inverter is AC then DC, so AC gets the solid line.
+  const shown = lines.filter((line) => data.some((row) => row[line.key] !== undefined));
+
+  if (!data.length || !shown.length) {
+    return (
+      <div style={{ height }} className="flex w-full">
+        <EmptyState title="No readings in this range" className="flex-1" />
+      </div>
+    );
+  }
+
+  return (
+    <>
+      <ResponsiveContainer width="100%" height={height}>
+        <LineChart data={data} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
+          <CartesianGrid strokeDasharray="0" {...gridProps} />
+          <XAxis dataKey="label" {...axisProps} minTickGap={48} />
+          <YAxis {...axisProps} width={64} tickFormatter={(value) => formatPower(value)} />
+          <Tooltip
+            {...tooltipProps}
+            content={<ChartTooltip />}
+            formatter={(value, name) => [formatPower(value), name]}
+          />
+          <Legend
+            {...legendProps}
+            payload={shown.map((line) => ({
+              value: line.name,
+              type: "plainline",
+              id: line.key,
+              color: line.color,
+              payload: { strokeDasharray: line.dash },
+            }))}
+          />
+          {shown.map((line) => (
+            <Line
+              key={line.key}
+              type="monotone"
+              dataKey={line.key}
+              name={line.name}
+              stroke={line.color}
+              strokeWidth={2}
+              strokeDasharray={line.dash}
+              dot={false}
+              connectNulls={false}
+              isAnimationActive={false}
+            />
+          ))}
+        </LineChart>
+      </ResponsiveContainer>
+      <p className="mt-2 text-xs text-slate-500">
+        Solid = AC output, dashed = DC input. The gap between an inverter&apos;s two lines is its
+        conversion loss.
+      </p>
     </>
   );
 }

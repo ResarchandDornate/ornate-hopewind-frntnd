@@ -8,7 +8,7 @@ import { ArrowLeft, ExternalLink, Gauge, MapPin, Thermometer, Zap } from "lucide
 
 import DeviceSummaryCard from "@/components/DeviceSummaryCard";
 import GenerationChart from "@/components/charts/GenerationChart";
-import PowerConversionChart from "@/components/charts/PowerConversionChart";
+import PowerConversionChart, { PowerConversionMultiChart } from "@/components/charts/PowerConversionChart";
 import { StringCurrentChart, StringCurrentMultiChart, StringPowerBar } from "@/components/charts/StringCharts";
 import TrendChart from "@/components/charts/TrendChart";
 import InverterControl from "@/components/InverterControl";
@@ -451,21 +451,24 @@ export default function DeviceDetailPage({ unitId = null, deviceId = null, embed
         )}
       </Card>
 
-      {unitGroups.map((group) => (
-        <Card
-          key={`conv-${group.key}`}
-          title={group.label ? `DC input vs AC output · ${group.label}` : "DC input vs AC output"}
-          subtitle="Conversion across the selected range"
-        >
-          {readingsQuery.isLoading ? (
-            <LoadingBlock label="Loading readings…" />
-          ) : readingsQuery.isError ? (
-            <ErrorState error={readingsQuery.error} onRetry={readingsQuery.refetch} />
-          ) : (
-            <PowerConversionChart readings={group.rows} />
-          )}
-        </Card>
-      ))}
+      <Card
+        title="DC input vs AC output"
+        subtitle={
+          unitGroups.length > 1
+            ? "Every inverter, one colour each — conversion across the selected range"
+            : "Conversion across the selected range"
+        }
+      >
+        {readingsQuery.isLoading ? (
+          <LoadingBlock label="Loading readings…" />
+        ) : readingsQuery.isError ? (
+          <ErrorState error={readingsQuery.error} onRetry={readingsQuery.refetch} />
+        ) : unitGroups.length > 1 ? (
+          <PowerConversionMultiChart groups={unitGroups} />
+        ) : (
+          <PowerConversionChart readings={readings} />
+        )}
+      </Card>
 
       {/* Full width, not half. These inverters carry 16 strings, and sixteen
             lines in a half-width panel compress into a band too dense to read a
