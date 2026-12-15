@@ -5,6 +5,7 @@ import { AlertTriangle, ChevronRight } from "lucide-react";
 
 import StatusBadge from "@/components/StatusBadge";
 import { statusFromLastSeen } from "@/lib/deviceStatus";
+import { unitLabel } from "@/lib/format";
 import { EmptyState, LoadingBlock } from "@/components/ui";
 
 /**
@@ -73,11 +74,12 @@ export default function UnitTable({ deviceId, data, isLoading }) {
             return (
               <tr key={unit.unit_id} className="hover:bg-slate-50/70">
                 <td className="px-3 py-2.5">
-                  <div className="font-semibold text-slate-900">Inverter {unit.unit_id}</div>
+                  <div className="font-semibold text-slate-900">{unitLabel(unit)}</div>
                   <div className="text-[11px] text-slate-400">
                     {/* A unit that reports without ever announcing itself is
                         still real data — flag it rather than hiding it. */}
-                    {unit.configured ? `Modbus ${unit.unit_id}` : "not in config"}
+                    {unit.name ? `Inverter ${unit.unit_id} · ` : ""}
+                    {unit.configured ? `Modbus ${unit.logger_slot ?? unit.unit_id}` : "not in config"}
                   </div>
                 </td>
                 <td className="px-3 py-2.5 font-mono text-xs text-slate-500">

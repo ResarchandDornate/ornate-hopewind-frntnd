@@ -6,7 +6,7 @@ import { useQueries } from "@tanstack/react-query";
 
 import { fetchDeviceUnits } from "@/lib/devicesApi";
 import { OFFLINE_AFTER_MS } from "@/lib/deviceStatus";
-import { formatPower } from "@/lib/format";
+import { formatPower, unitLabel } from "@/lib/format";
 import { queryKeys } from "@/lib/queryKeys";
 
 /**
@@ -51,6 +51,7 @@ function buildModel(fleet, unitsById, now) {
       const power = online ? Math.max(0, Number(u.latest?.power) || 0) : 0;
       return {
         id: u.unit_id,
+        label: unitLabel(u),
         serial: u.serial_number,
         ratedW: u.rated_kw ? Number(u.rated_kw) * 1000 : null,
         online,
@@ -320,12 +321,12 @@ export default function PowerFlowTopology({ fleet }) {
                     h={INV_H}
                     color={u.faulted ? "#ef4444" : u.online ? SOLAR : "#475569"}
                     glow={u.online && u.power > 0}
-                    label={`Inverter ${u.id}`}
+                    label={u.label}
                     onClick={() => router.push(`/devices/${g.id}/unit/${u.id}`)}
                   >
                     <StatusDot cx={14} cy={INV_H / 2} online={u.online} faulted={u.faulted} />
                     <text x={26} y={14} fontSize={11} fontWeight={700} fill="#e2e8f0">
-                      Inverter {u.id}
+                      {truncate(u.label, 18)}
                     </text>
                     <text x={26} y={27} fontSize={9.5} fill="#94a3b8">
                       {u.serial ? `SN ${u.serial}` : "—"}

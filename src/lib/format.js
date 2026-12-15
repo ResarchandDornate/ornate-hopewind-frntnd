@@ -32,6 +32,12 @@ export function formatPower(watts, { withUnit = true } = {}) {
 }
 
 /** Split form, for KPI cards that render the unit in its own element. */
+// An inverter's display name: the one set in Settings, else "Inverter <n>".
+export function unitLabel(unit) {
+  const name = unit?.name?.trim();
+  return name || `Inverter ${unit?.unit_id ?? unit?.id ?? "?"}`;
+}
+
 export function splitPower(watts) {
   if (watts === null || watts === undefined || Number.isNaN(Number(watts))) {
     return { value: "—", unit: "" };

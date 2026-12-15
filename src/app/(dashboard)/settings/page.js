@@ -9,8 +9,17 @@ import { ThemePicker } from "@/components/ThemeToggle";
 import Topbar from "@/components/Topbar";
 import { Card, PageBody } from "@/components/ui";
 import { postData } from "@/lib/api";
-import { fetchDbHealth, fetchDevices, fetchMe, fetchMqttHealth, updateDevice } from "@/lib/devicesApi";
+import {
+  fetchDbHealth,
+  fetchDeviceUnits,
+  fetchDevices,
+  fetchMe,
+  fetchMqttHealth,
+  renameUnit,
+  updateDevice,
+} from "@/lib/devicesApi";
 import { formatLastSeen } from "@/lib/deviceStatus";
+import { unitLabel } from "@/lib/format";
 import { queryKeys } from "@/lib/queryKeys";
 import { showApiError, showError, showSuccess } from "@/lib/toast";
 
@@ -103,6 +112,8 @@ export default function SettingsPage() {
         </div>
 
         <DeviceNameCard />
+
+        <InverterNameCard />
 
         <Card title="Appearance" subtitle="Applies to this browser only">
           <div className="flex flex-wrap items-center justify-between gap-4">
@@ -197,6 +208,136 @@ function DeviceNameCard() {
           >
             {renameMutation.isPending ? "Saving…" : "Save device name"}
           </button>
+        </div>
+      </form>
+    </Card>
+  );
+}
+
+function InverterNameCard() {
+  const queryClient = useQueryClient();
+  const [deviceId, setDeviceId] = useState("");
+  const [unitId, setUnitId] = useState("");
+  const [name, setName] = useState("");
+  const devicesQuery = useQuery({
+    queryKey: queryKeys.devices.list(),
+    queryFn: () => fetchDevices(),
+  });
+  const unitsQuery = useQuery({
+    queryKey: queryKeys.devices.units(deviceId),
+    queryFn: () => fetchDeviceUnits(deviceId),
+    enabled: Boolean(deviceId),
+  });
+  const devices = devicesQuery.data ?? [];
+  const units = unitsQuery.data?.units ?? [];
+  const unit = units.find((u) => String(u.unit_id) === unitId);
+  const current = unit?.name ?? "";
+
+  const renameMutation = useMutation({
+    mutationFn: (value) => renameUnit(deviceId, unitId, value),
+    onSuccess: async (_, value) => {
+      showSuccess(value ? "Inverter name updated" : "Inverter name reset");
+      setName(value);
+      await queryClient.invalidateQueries({ queryKey: queryKeys.devices.units(deviceId) });
+    },
+    onError: (error) => showApiError(error, "Could not update the inverter name."),
+  });
+
+  const inputClass =
+    "w-full rounded-lg border border-(--border-solid) bg-(--surface-solid) px-4 py-2.5 text-sm text-slate-900 outline-none focus:border-orange-400";
+  const labelClass = "mb-1.5 block text-xs font-semibold text-slate-600";
+
+  return (
+    <Card
+      title="Inverter names"
+      subtitle="Give any inverter a name of its own; it replaces “Inverter N” across the portal"
+    >
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (unit && name.trim() !== current) renameMutation.mutate(name.trim());
+        }}
+        className="grid max-w-3xl gap-3 sm:grid-cols-3"
+      >
+        <div>
+          <label className={labelClass} htmlFor="rename-unit-device">Device</label>
+          <select
+            id="rename-unit-device"
+            value={deviceId}
+            onChange={(event) => {
+              setDeviceId(event.target.value);
+              setUnitId("");
+              setName("");
+            }}
+            className={inputClass}
+            disabled={devicesQuery.isLoading || devices.length === 0}
+          >
+            <option value="">{devicesQuery.isLoading ? "Loading devices…" : "Select a device"}</option>
+            {devices.map((device) => (
+              <option key={device.id} value={device.id}>{device.name}</option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label className={labelClass} htmlFor="rename-unit">Inverter</label>
+          <select
+            id="rename-unit"
+            value={unitId}
+            onChange={(event) => {
+              const next = event.target.value;
+              setUnitId(next);
+              setName(units.find((u) => String(u.unit_id) === next)?.name ?? "");
+            }}
+            className={inputClass}
+            disabled={!deviceId || unitsQuery.isLoading || units.length === 0}
+          >
+            <option value="">
+              {!deviceId
+                ? "Select a device first"
+                : unitsQuery.isLoading
+                  ? "Loading inverters…"
+                  : units.length === 0
+                    ? "No inverters on this device"
+                    : "Select an inverter"}
+            </option>
+            {units.map((u) => (
+              <option key={u.unit_id} value={u.unit_id}>
+                {u.name ? `${u.name} (Inverter ${u.unit_id})` : `Inverter ${u.unit_id}`}
+                {u.serial_number ? ` · S/N ${u.serial_number}` : ""}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label className={labelClass} htmlFor="unit-name">Inverter name</label>
+          <input
+            id="unit-name"
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+            placeholder={unit ? `Inverter ${unit.unit_id}` : ""}
+            className={inputClass}
+            disabled={!unit}
+            maxLength={80}
+          />
+        </div>
+        <div className="flex flex-wrap gap-2 sm:col-span-3">
+          <button
+            type="submit"
+            disabled={!unit || !name.trim() || name.trim() === current || renameMutation.isPending}
+            className="rounded-xl bg-solid px-5 py-2.5 text-sm font-semibold text-on-solid transition hover:opacity-90 disabled:opacity-50"
+          >
+            {renameMutation.isPending ? "Saving…" : "Save inverter name"}
+          </button>
+          {unit && current && (
+            <button
+              type="button"
+              onClick={() => renameMutation.mutate("")}
+              disabled={renameMutation.isPending}
+              className="rounded-xl border border-(--border-solid) px-5 py-2.5 text-sm font-semibold text-slate-600 transition hover:text-slate-900 disabled:opacity-50"
+            >
+              Reset to “{unitLabel({ unit_id: unit.unit_id })}”
+            </button>
+          )}
         </div>
       </form>
     </Card>

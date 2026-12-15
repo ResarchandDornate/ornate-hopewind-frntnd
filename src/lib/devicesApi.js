@@ -51,6 +51,10 @@ export const fetchDevice = (id) => getData(`/devices/devices/${id}/`);
 
 export const updateDevice = (id, data) => patchData(`/devices/devices/${id}/`, data);
 
+// Empty name resets the inverter to "Inverter <n>".
+export const renameUnit = (deviceId, unitId, name) =>
+  patchData(`/devices/devices/${deviceId}/units/${unitId}/rename/`, { name });
+
 export const fetchDeviceStatus = (id) => getData(`/devices/devices/${id}/status/`);
 
 // A datalogger is a GATEWAY, not one machine: it fronts up to 247 Modbus

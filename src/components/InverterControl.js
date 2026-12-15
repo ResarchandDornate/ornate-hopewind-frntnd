@@ -6,7 +6,7 @@ import { Loader2, Play, Power, ShieldAlert } from "lucide-react";
 
 import { Card, EmptyState } from "@/components/ui";
 import { fetchMe, fetchInverterCommands, sendInverterCommand } from "@/lib/devicesApi";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTime, unitLabel } from "@/lib/format";
 import { queryKeys } from "@/lib/queryKeys";
 import { showApiError, showSuccess } from "@/lib/toast";
 
@@ -171,7 +171,7 @@ export default function InverterControl({ deviceId, serial, units = [], unitId =
           {targets.map((unit) => (
             <div key={unit.unit_id} className="flex flex-wrap items-center justify-between gap-3 py-2.5">
               <div className="min-w-0">
-                <div className="text-lg font-bold text-slate-900">Inverter {unit.unit_id}</div>
+                <div className="text-lg font-bold text-slate-900">{unitLabel(unit)}</div>
                 {unit.serial_number && (
                   <div className="font-mono text-sm text-slate-400">{unit.serial_number}</div>
                 )}

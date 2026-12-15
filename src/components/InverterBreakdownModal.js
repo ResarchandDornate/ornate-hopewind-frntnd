@@ -6,6 +6,7 @@ import { ChevronRight, Gauge, Thermometer, X, Zap } from "lucide-react";
 
 import StatusBadge from "@/components/StatusBadge";
 import { unitStatus } from "@/components/UnitTable";
+import { unitLabel } from "@/lib/format";
 
 /**
  * Every inverter behind one logger — opened from the KPI cards, which show the
@@ -103,7 +104,7 @@ function InverterCard({ unit, focus, siteTotal, deviceId }) {
     <div className="rounded-xl border border-(--border-solid) bg-(--background-flat) p-4">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <div className="text-base font-semibold text-slate-900">Inverter {unit.unit_id}</div>
+          <div className="text-base font-semibold text-slate-900">{unitLabel(unit)}</div>
           <div className="font-mono text-xs text-slate-500">S/N {unit.serial_number || "—"}</div>
         </div>
         <StatusBadge status={unitStatus(unit)} />

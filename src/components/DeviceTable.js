@@ -13,7 +13,7 @@ import { queryKeys } from "@/lib/queryKeys";
 import { formatLocation } from "@/lib/location";
 import { EmptyState, LoadingBlock } from "@/components/ui";
 import { formatFaultBitmask, formatLastSeen, hasActiveFault } from "@/lib/deviceStatus";
-import { formatPower, formatTemperature } from "@/lib/format";
+import { formatPower, formatTemperature, unitLabel } from "@/lib/format";
 
 /**
  * The fleet table, shared by the dashboard and the devices page.
@@ -115,7 +115,7 @@ function ConnectedRows({ device }) {
         key: `u${unit.unit_id}`,
         href: `/devices/${device.id}/unit/${unit.unit_id}`,
         icon: Cpu,
-        name: `Inverter ${unit.unit_id}`,
+        name: unitLabel(unit),
         kind: "Inverter",
         serial: unit.serial_number,
         status: unitStatus(unit),
