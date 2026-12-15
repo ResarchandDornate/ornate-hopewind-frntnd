@@ -40,7 +40,7 @@ import {
   formatLastSeen,
   hasActiveFault,
 } from "@/lib/deviceStatus";
-import { formatNumber, formatPower, formatTemperature, splitPower } from "@/lib/format";
+import { formatNumber, formatPower, formatTemperature, splitPower, unitLabel } from "@/lib/format";
 import { formatCoordinates, formatLocation, hasCoordinates, mapsUrl } from "@/lib/location";
 import { queryKeys } from "@/lib/queryKeys";
 
@@ -99,6 +99,25 @@ function summarizeUnits(units, indiaDate) {
     todayKwh: todays.length ? todays.reduce((a, b) => a + b, 0) : null,
     todayCount: todays.length,
   };
+}
+
+/**
+ * TrendChart once per inverter. On a multi-inverter logger the readings
+ * interleave every unit, and one line through them zigzags between machines;
+ * stacking a labelled chart per inverter keeps each trace continuous.
+ */
+function PerUnitTrend({ groups, height = 260, ...props }) {
+  if (groups.length < 2) return <TrendChart readings={groups[0]?.rows ?? []} height={height} {...props} />;
+  return (
+    <div className="space-y-4">
+      {groups.map((group) => (
+        <div key={group.key}>
+          <div className="mb-1 text-xs font-semibold text-slate-600">{group.label}</div>
+          <TrendChart readings={group.rows} height={200} {...props} />
+        </div>
+      ))}
+    </div>
+  );
 }
 
 export default function DeviceDetailPage({ unitId = null, deviceId = null, embedded = false }) {
@@ -211,6 +230,26 @@ export default function DeviceDetailPage({ unitId = null, deviceId = null, embed
     [rawReadings],
   );
   const latest = readings[0] ?? null;
+  // On a logger page the rows interleave every inverter behind it, so a single
+  // line would zigzag between e.g. the Fronius and the SolarEdge on every
+  // point. Readings-based charts get one series per inverter instead. `label`
+  // is null when there is only one, so those pages render exactly as before.
+  const unitGroups = useMemo(() => {
+    const byUnit = new Map();
+    for (const reading of readings) {
+      const key = reading.inverter_id ?? 0;
+      if (!byUnit.has(key)) byUnit.set(key, []);
+      byUnit.get(key).push(reading);
+    }
+    if (unitId != null || byUnit.size < 2) return [{ key: "all", label: null, rows: readings }];
+    return [...byUnit.entries()]
+      .sort((a, b) => Number(a[0]) - Number(b[0]))
+      .map(([key, rows]) => ({
+        key,
+        rows,
+        label: unitLabel(units.find((u) => String(u.unit_id) === String(key)) ?? { unit_id: key }),
+      }));
+  }, [readings, unitId, units]);
   const indiaDate = new Intl.DateTimeFormat("en-CA", {
     timeZone: "Asia/Kolkata",
     year: "numeric",
@@ -412,29 +451,48 @@ export default function DeviceDetailPage({ unitId = null, deviceId = null, embed
         )}
       </Card>
 
-      <Card title="DC input vs AC output" subtitle="Conversion across the selected range">
-        {readingsQuery.isLoading ? (
-          <LoadingBlock label="Loading readings…" />
-        ) : readingsQuery.isError ? (
-          <ErrorState error={readingsQuery.error} onRetry={readingsQuery.refetch} />
-        ) : (
-          <PowerConversionChart readings={readings} />
-        )}
-      </Card>
+      {unitGroups.map((group) => (
+        <Card
+          key={`conv-${group.key}`}
+          title={group.label ? `DC input vs AC output · ${group.label}` : "DC input vs AC output"}
+          subtitle="Conversion across the selected range"
+        >
+          {readingsQuery.isLoading ? (
+            <LoadingBlock label="Loading readings…" />
+          ) : readingsQuery.isError ? (
+            <ErrorState error={readingsQuery.error} onRetry={readingsQuery.refetch} />
+          ) : (
+            <PowerConversionChart readings={group.rows} />
+          )}
+        </Card>
+      ))}
 
       {/* Full width, not half. These inverters carry 16 strings, and sixteen
             lines in a half-width panel compress into a band too dense to read a
             single string out of — which is the one thing this chart is for. */}
-      <Card
-        title="String current"
-        subtitle="One line per MPPT string — a low line is a weak string"
-      >
-        <StringCurrentChart readings={readings} metric="current" height={440} />
-      </Card>
+      {unitGroups.map((group) => (
+        <Card
+          key={`str-${group.key}`}
+          title={group.label ? `String current · ${group.label}` : "String current"}
+          subtitle="One line per MPPT string — a low line is a weak string"
+        >
+          <StringCurrentChart
+            readings={group.rows}
+            metric="current"
+            height={group.label ? 340 : 440}
+          />
+        </Card>
+      ))}
 
-      <Card title="String power now" subtitle="Current output per string">
-        <StringPowerBar strings={latest?.pv_strings ?? []} height={260} />
-      </Card>
+      {unitGroups.map((group) => (
+        <Card
+          key={`spn-${group.key}`}
+          title={group.label ? `String power now · ${group.label}` : "String power now"}
+          subtitle="Current output per string"
+        >
+          <StringPowerBar strings={group.rows[0]?.pv_strings ?? []} height={260} />
+        </Card>
+      ))}
 
       {/* Separate charts per unit rather than one chart with two y-axes:
             two arbitrary scales on one plot invent a correlation the data does
@@ -444,8 +502,8 @@ export default function DeviceDetailPage({ unitId = null, deviceId = null, embed
           title={usesLineVoltage ? "Line voltage" : "Phase voltage"}
           subtitle="Volts — a spread between the three means grid imbalance"
         >
-          <TrendChart
-            readings={readings}
+          <PerUnitTrend
+            groups={unitGroups}
             unit="V"
             digits={1}
             series={
@@ -465,8 +523,8 @@ export default function DeviceDetailPage({ unitId = null, deviceId = null, embed
           />
         </Card>
         <Card title="Phase current" subtitle="Amps">
-          <TrendChart
-            readings={readings}
+          <PerUnitTrend
+            groups={unitGroups}
             unit="A"
             digits={2}
             series={[
@@ -478,8 +536,8 @@ export default function DeviceDetailPage({ unitId = null, deviceId = null, embed
           />
         </Card>
         <Card title="Temperature" subtitle="Degrees Celsius">
-          <TrendChart
-            readings={readings}
+          <PerUnitTrend
+            groups={unitGroups}
             unit="°C"
             digits={1}
             series={[
@@ -490,8 +548,8 @@ export default function DeviceDetailPage({ unitId = null, deviceId = null, embed
           />
         </Card>
         <Card title="Efficiency & power factor" subtitle="Both dimensionless ratios (%, PF x100)">
-          <TrendChart
-            readings={readings}
+          <PerUnitTrend
+            groups={unitGroups}
             unit="%"
             digits={2}
             series={[
@@ -502,8 +560,8 @@ export default function DeviceDetailPage({ unitId = null, deviceId = null, embed
           />
         </Card>
         <Card title="Grid frequency" subtitle="Hertz — drift outside 49.5-50.5 Hz is a grid event">
-          <TrendChart
-            readings={readings}
+          <PerUnitTrend
+            groups={unitGroups}
             unit="Hz"
             digits={2}
             series={[{ key: "grid_frequency", label: "Frequency" }]}
@@ -513,8 +571,8 @@ export default function DeviceDetailPage({ unitId = null, deviceId = null, embed
           title="Insulation resistance"
           subtitle="kΩ — a falling trend indicates moisture ingress"
         >
-          <TrendChart
-            readings={readings}
+          <PerUnitTrend
+            groups={unitGroups}
             unit="kΩ"
             digits={0}
             series={[{ key: "insulation_resistance", label: "Riso" }]}
