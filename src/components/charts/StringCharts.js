@@ -41,15 +41,20 @@ import ChartTooltip, { legible } from "@/components/charts/ChartTooltip";
  * Rows are also sorted NUMERICALLY here. Recharts hands them over in payload
  * order, which put PV10 between PV1 and PV2.
  */
-function StringTooltip({ active, payload, label, unit }) {
+function StringTooltip({ active, payload, label, unit, grouped = false }) {
   if (!active || !payload?.length) return null;
 
-  const rows = [...payload]
-    .filter((entry) => entry.value !== null && entry.value !== undefined)
-    .sort((a, b) => {
-      const index = (name) => Number(String(name).replace(/\D/g, "")) || 0;
-      return index(a.name) - index(b.name);
-    });
+  // Grouped (multi-inverter) series are already in inverter-then-string
+  // order, and their names carry the inverter label, so the digit sort
+  // below would scramble them ("Fronius 27kW · PV1" → 271).
+  const present = [...payload].filter((entry) => entry.value !== null && entry.value !== undefined);
+  const rows = grouped
+    ? present
+    : present.sort((a, b) => {
+        const index = (name) => Number(String(name).replace(/\D/g, "")) || 0;
+        return index(a.name) - index(b.name);
+      });
+  if (typeof label === "number") label = formatBucketLabel(new Date(label), "minute");
 
   if (!rows.length) return null;
 
@@ -196,6 +201,93 @@ export function StringCurrentChart({ readings = [], metric = "current", height =
             strokeDasharray={index >= SERIES_COLORS.length ? "6 4" : undefined}
             dot={false}
             connectNulls={false}
+            isAnimationActive={false}
+          />
+        ))}
+      </LineChart>
+    </ResponsiveContainer>
+  );
+}
+
+/**
+ * Several inverters' strings on ONE chart: one line per inverter per string.
+ *
+ * The inverters report on their own cadences, so the x-axis is real time
+ * (numeric) rather than a category per reading — a category axis would
+ * interleave the units' timestamps — and each line bridges the rows that
+ * belong to the other inverter (connectNulls) so it stays continuous.
+ */
+export function StringCurrentMultiChart({ groups = [], metric = "current", height = 440 }) {
+  const { data, lines } = useMemo(() => {
+    const rows = [];
+    const lines = [];
+    groups.forEach((group, groupIndex) => {
+      let count = 0;
+      for (const reading of group.rows) {
+        const strings = Array.isArray(reading.pv_strings) ? reading.pv_strings : [];
+        if (!strings.length) continue;
+        count = Math.max(count, strings.length);
+        const row = { t: new Date(reading.timestamp).getTime() };
+        strings.forEach((entry) => {
+          const value = entry?.[metric];
+          row[`g${groupIndex}pv${entry.index}`] =
+            value === null || value === undefined ? null : Number(value);
+        });
+        rows.push(row);
+      }
+      for (let i = 1; i <= count; i += 1) {
+        lines.push({ key: `g${groupIndex}pv${i}`, name: `${group.label} · PV${i}` });
+      }
+    });
+    rows.sort((a, b) => a.t - b.t);
+    return { data: rows, lines };
+  }, [groups, metric]);
+
+  if (!data.length || !lines.length) {
+    return (
+      <div style={{ height }} className="flex w-full">
+        <EmptyState title="No string-level history" className="flex-1" />
+      </div>
+    );
+  }
+
+  const unit = metric === "current" ? "A" : metric === "voltage" ? "V" : "W";
+
+  return (
+    <ResponsiveContainer width="100%" height={height}>
+      <LineChart data={data} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
+        <CartesianGrid strokeDasharray="0" {...gridProps} />
+        <XAxis
+          dataKey="t"
+          type="number"
+          scale="time"
+          domain={["dataMin", "dataMax"]}
+          tickFormatter={(value) => formatBucketLabel(new Date(value), "minute")}
+          {...axisProps}
+          minTickGap={32}
+        />
+        <YAxis {...axisProps} width={58} tickFormatter={(value) => formatNumber(value, 1)} />
+        <Tooltip {...tooltipProps} content={<StringTooltip unit={unit} grouped />} />
+        <Legend
+          {...legendProps}
+          payload={lines.map((line, index) => ({
+            value: line.name,
+            type: "line",
+            id: line.key,
+            color: seriesColor(index),
+          }))}
+        />
+        {lines.map((line, index) => (
+          <Line
+            key={line.key}
+            type="monotone"
+            dataKey={line.key}
+            name={line.name}
+            stroke={seriesColor(index)}
+            strokeWidth={2}
+            strokeDasharray={index >= SERIES_COLORS.length ? "6 4" : undefined}
+            dot={false}
+            connectNulls
             isAnimationActive={false}
           />
         ))}

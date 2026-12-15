@@ -9,7 +9,7 @@ import { ArrowLeft, ExternalLink, Gauge, MapPin, Thermometer, Zap } from "lucide
 import DeviceSummaryCard from "@/components/DeviceSummaryCard";
 import GenerationChart from "@/components/charts/GenerationChart";
 import PowerConversionChart from "@/components/charts/PowerConversionChart";
-import { StringCurrentChart, StringPowerBar } from "@/components/charts/StringCharts";
+import { StringCurrentChart, StringCurrentMultiChart, StringPowerBar } from "@/components/charts/StringCharts";
 import TrendChart from "@/components/charts/TrendChart";
 import InverterControl from "@/components/InverterControl";
 import InverterBreakdownModal from "@/components/InverterBreakdownModal";
@@ -470,19 +470,20 @@ export default function DeviceDetailPage({ unitId = null, deviceId = null, embed
       {/* Full width, not half. These inverters carry 16 strings, and sixteen
             lines in a half-width panel compress into a band too dense to read a
             single string out of — which is the one thing this chart is for. */}
-      {unitGroups.map((group) => (
-        <Card
-          key={`str-${group.key}`}
-          title={group.label ? `String current · ${group.label}` : "String current"}
-          subtitle="One line per MPPT string — a low line is a weak string"
-        >
-          <StringCurrentChart
-            readings={group.rows}
-            metric="current"
-            height={group.label ? 340 : 440}
-          />
-        </Card>
-      ))}
+      <Card
+        title="String current"
+        subtitle={
+          unitGroups.length > 1
+            ? "One line per MPPT string of every inverter — a low line is a weak string"
+            : "One line per MPPT string — a low line is a weak string"
+        }
+      >
+        {unitGroups.length > 1 ? (
+          <StringCurrentMultiChart groups={unitGroups} metric="current" height={440} />
+        ) : (
+          <StringCurrentChart readings={readings} metric="current" height={440} />
+        )}
+      </Card>
 
       {unitGroups.map((group) => (
         <Card
