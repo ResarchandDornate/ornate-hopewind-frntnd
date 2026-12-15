@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
-import { ChevronRight, Gauge, Thermometer, X, Zap } from "lucide-react";
+import { Check, ChevronRight, Gauge, Thermometer, X, Zap } from "lucide-react";
 
 import StatusBadge from "@/components/StatusBadge";
 import { unitStatus } from "@/components/UnitTable";
@@ -74,14 +74,28 @@ function Value({ pair, size = "base" }) {
   );
 }
 
-function SiteTile({ icon: Icon, label, pair, note, active }) {
+// A selectable tile: clicking it switches the whole modal to that metric.
+function SiteTile({ icon: Icon, label, pair, note, active, onSelect }) {
   return (
-    <div
-      className={`rounded-xl border px-4 py-3 ${
-        active ? "border-orange-400/60 bg-orange-500/10" : "border-(--border-solid) bg-(--background-flat)"
+    <button
+      type="button"
+      onClick={onSelect}
+      aria-pressed={active}
+      className={`relative cursor-pointer rounded-xl border px-4 py-3 text-left transition focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 ${
+        active
+          ? "border-orange-400 bg-orange-500/10 shadow-[0_0_0_1px_rgba(251,146,60,0.35)]"
+          : "border-(--border-solid) bg-(--background-flat) hover:-translate-y-0.5 hover:border-orange-400/50 hover:bg-orange-500/5"
       }`}
     >
-      <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+      <span
+        aria-hidden="true"
+        className={`absolute right-3 top-3 flex h-4 w-4 items-center justify-center rounded-full border transition ${
+          active ? "border-orange-500 bg-orange-500 text-white" : "border-slate-400/50"
+        }`}
+      >
+        {active && <Check className="h-3 w-3" strokeWidth={3} />}
+      </span>
+      <div className="flex items-center gap-1.5 pr-5 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
         <Icon className={`h-3.5 w-3.5 ${active ? "text-orange-500" : ""}`} />
         {label}
       </div>
@@ -89,7 +103,7 @@ function SiteTile({ icon: Icon, label, pair, note, active }) {
         <Value pair={pair} />
       </div>
       <div className="mt-0.5 text-[11px] text-slate-500">{note}</div>
-    </div>
+    </button>
   );
 }
 
@@ -147,7 +161,13 @@ function InverterCard({ unit, focus, siteTotal, deviceId }) {
   );
 }
 
-export default function InverterBreakdownModal({ open, focus, units = [], summary, deviceId, onClose }) {
+export default function InverterBreakdownModal({ open, focus: initialFocus, units = [], summary, deviceId, onClose }) {
+  // Starts on the KPI card that was clicked; the site tiles then switch it.
+  const [focus, setFocus] = useState(initialFocus);
+  useEffect(() => {
+    if (open) setFocus(initialFocus);
+  }, [open, initialFocus]);
+
   useEffect(() => {
     if (!open) return undefined;
     const onKey = (event) => event.key === "Escape" && onClose();
@@ -189,13 +209,14 @@ export default function InverterBreakdownModal({ open, focus, units = [], summar
           </button>
         </div>
 
-        <div className="overflow-y-auto px-6 py-5">
-          <div className="hud-label mb-2">Site</div>
+        <div className="scroll-thin overflow-y-auto px-6 py-5">
+          <div className="hud-label mb-2">Site · select a metric</div>
           <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
             <SiteTile
               icon={Zap}
               label="Active power"
               active={focus === "power"}
+              onSelect={() => setFocus("power")}
               pair={[summary?.powerW != null ? (summary.powerW / 1000).toFixed(2) : null, "kW"]}
               note={count(summary?.powerCount ?? 0, "Total")}
             />
@@ -203,6 +224,7 @@ export default function InverterBreakdownModal({ open, focus, units = [], summar
               icon={Gauge}
               label="Today's yield"
               active={focus === "yield"}
+              onSelect={() => setFocus("yield")}
               pair={[summary?.todayKwh != null ? summary.todayKwh.toFixed(2) : null, "kWh"]}
               note={count(summary?.todayCount ?? 0, "Total")}
             />
@@ -210,6 +232,7 @@ export default function InverterBreakdownModal({ open, focus, units = [], summar
               icon={Gauge}
               label="Efficiency"
               active={focus === "efficiency"}
+              onSelect={() => setFocus("efficiency")}
               pair={[summary?.efficiency != null ? summary.efficiency.toFixed(2) : null, "%"]}
               note={count(summary?.efficiencyCount ?? 0, "Average")}
             />
@@ -217,6 +240,7 @@ export default function InverterBreakdownModal({ open, focus, units = [], summar
               icon={Thermometer}
               label="Temperature"
               active={focus === "temperature"}
+              onSelect={() => setFocus("temperature")}
               pair={[summary?.temperature != null ? summary.temperature.toFixed(1) : null, "°C"]}
               note={count(summary?.temperatureCount ?? 0, "Average")}
             />
