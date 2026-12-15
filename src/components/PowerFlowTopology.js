@@ -41,7 +41,7 @@ function isFresh(ts, now) {
   return Number.isFinite(t) && now - t < OFFLINE_AFTER_MS;
 }
 
-function buildModel(fleet, unitsById, now) {
+export function buildModel(fleet, unitsById, now) {
   const groups = fleet.map((device) => {
     const units = (unitsById[device.id]?.units ?? []).map((u) => {
       const online = typeof u.is_online === "boolean" ? u.is_online : isFresh(u.latest?.timestamp, now);
@@ -65,25 +65,39 @@ function buildModel(fleet, unitsById, now) {
     };
   });
 
+  // Offline loggers are left out of the drawing (display only - counts in the
+  // header still cover every logger).
+  const shown = groups.filter((g) => g.online);
   let y = TOP;
-  for (const g of groups) {
-    const rows = Math.max(g.units.length, 1);
+  for (const g of shown) {
+    const span = Math.max(g.units.length * ROW, HUB.h + 44);
+    const pad = (span - g.units.length * ROW) / 2;
     g.units.forEach((u, i) => {
-      u.y = y + i * ROW + ROW / 2;
+      u.y = y + pad + i * ROW + ROW / 2;
     });
-    g.y = y + (rows * ROW) / 2;
-    y += rows * ROW + GROUP_GAP;
+    g.y = y + span / 2;
+    y += span + GROUP_GAP;
   }
-  const height = Math.max(y - GROUP_GAP + TOP, 340);
+  const content = y - GROUP_GAP + TOP;
+  const height = Math.max(content, 340);
+  // Few loggers: centre them on the bus/grid line instead of hugging the top.
+  const shift = (height - content) / 2;
+  for (const g of shown) {
+    g.y += shift;
+    g.units.forEach((u) => {
+      u.y += shift;
+    });
+  }
   const total = groups.reduce((s, g) => s + g.power, 0);
   const units = groups.flatMap((g) => g.units);
   return {
-    groups,
+    groups: shown,
+    loggerCount: groups.length,
     height,
     busY: height / 2,
     total,
     maxUnit: Math.max(1, ...units.map((u) => u.power)),
-    maxGroup: Math.max(1, ...groups.map((g) => g.power)),
+    maxGroup: Math.max(1, ...shown.map((g) => g.power)),
     unitsOnline: units.filter((u) => u.online).length,
     unitCount: units.length,
     loggersOnline: groups.filter((g) => g.online).length,
@@ -353,7 +367,7 @@ export function Scene({ model, onOpen }) {
 
   return (
     <div
-      className="relative overflow-hidden rounded-2xl border border-slate-800/80"
+      className="relative overflow-hidden rounded-2xl border border-[#1e293b]"
       style={{
         background:
           "radial-gradient(120% 90% at 75% 10%, #172554 0%, #0b1224 45%, #050814 100%)",
@@ -369,11 +383,11 @@ export function Scene({ model, onOpen }) {
           </span>
           Live
         </span>
-        <span className="text-sm font-semibold tracking-tight text-slate-100">Plant single-line view</span>
+        <span className="text-sm font-semibold tracking-tight text-[#f1f5f9]">Plant single-line view</span>
         <div className="ml-auto flex flex-wrap gap-2">
           <Chip label="Generation" value={formatPower(total)} tone={exporting ? "amber" : "slate"} />
           <Chip label="Inverters online" value={`${model.unitsOnline}/${model.unitCount}`} tone="emerald" />
-          <Chip label="Loggers online" value={`${model.loggersOnline}/${groups.length}`} tone="sky" />
+          <Chip label="Loggers online" value={`${model.loggersOnline}/${model.loggerCount}`} tone="sky" />
         </div>
       </div>
 
@@ -537,16 +551,27 @@ export function Scene({ model, onOpen }) {
             </text>
           </Block>
 
+          {groups.length === 0 && (
+            <g>
+              <text x={(INV.x + HUB.x + HUB.w) / 2} y={busCy - 6} textAnchor="middle" fontSize={15} fontWeight={700} fill="#94a3b8">
+                No datalogger online right now
+              </text>
+              <text x={(INV.x + HUB.x + HUB.w) / 2} y={busCy + 16} textAnchor="middle" fontSize={11.5} fill="#64748b">
+                Loggers appear here as soon as their inverters generate again
+              </text>
+            </g>
+          )}
+
           <GridTower x={GRID_X + 16} y={busCy - 10} active={exporting} total={total} />
         </svg>
       </div>
 
       {/* legend */}
-      <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-white/5 px-5 py-2.5 text-[11px] text-slate-400">
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-white/5 px-5 py-2.5 text-[11px] text-[#94a3b8]">
         <LegendItem color={SOLAR} label="Inverter output (moving = power flowing)" />
         <LegendItem color={EXPORT} label="Export to grid" />
         <LegendItem color="#475569" dashed label="Offline · no generation for 20 min" />
-        <span className="ml-auto text-slate-500">Click any inverter or logger to open it</span>
+        <span className="ml-auto text-[#64748b]">Click any inverter or logger to open it</span>
       </div>
     </div>
   );
@@ -557,11 +582,11 @@ function Chip({ label, value, tone }) {
     amber: "text-amber-300 ring-amber-400/25 bg-amber-500/10",
     emerald: "text-emerald-300 ring-emerald-400/25 bg-emerald-500/10",
     sky: "text-sky-300 ring-sky-400/25 bg-sky-500/10",
-    slate: "text-slate-300 ring-slate-400/20 bg-slate-500/10",
+    slate: "text-[#cbd5e1] ring-[#94a3b8]/20 bg-[#64748b]/10",
   };
   return (
     <span className={`inline-flex items-baseline gap-1.5 rounded-lg px-2.5 py-1 ring-1 ${tones[tone]}`}>
-      <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">{label}</span>
+      <span className="text-[10px] font-semibold uppercase tracking-wider text-[#94a3b8]">{label}</span>
       <span className="text-sm font-bold tabular-nums">{value}</span>
     </span>
   );
