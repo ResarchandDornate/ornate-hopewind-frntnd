@@ -31,7 +31,10 @@ const kw = (watts) =>
   watts === null || watts === undefined ? "—" : `${(Number(watts) / 1000).toFixed(1)} kW`;
 
 // Same 20-minute rule as every other status in the app.
+// Backend is_online = fresh data AND generation in the last 20 min; older API
+// responses without it fall back to the plain "data in 20 min" rule.
 export function unitStatus(unit) {
+  if (typeof unit.is_online === "boolean") return unit.is_online ? "live" : "offline";
   return statusFromLastSeen(unit.latest?.timestamp);
 }
 

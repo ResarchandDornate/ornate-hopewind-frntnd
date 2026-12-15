@@ -47,7 +47,7 @@ function isFresh(ts, now) {
 function buildModel(fleet, unitsById, now) {
   const groups = fleet.map((device) => {
     const units = (unitsById[device.id]?.units ?? []).map((u) => {
-      const online = isFresh(u.latest?.timestamp, now);
+      const online = typeof u.is_online === "boolean" ? u.is_online : isFresh(u.latest?.timestamp, now);
       const power = online ? Math.max(0, Number(u.latest?.power) || 0) : 0;
       return {
         id: u.unit_id,
@@ -59,7 +59,7 @@ function buildModel(fleet, unitsById, now) {
         faulted: Boolean(online && (u.latest?.hw_fault || u.latest?.active_faults?.length)),
       };
     });
-    const online = device.status === "live" || units.some((u) => u.online);
+    const online = units.length ? units.some((u) => u.online) : device.status === "live";
     return {
       id: device.id,
       name: device.name || device.serial_number,

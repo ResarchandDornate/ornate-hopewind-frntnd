@@ -15,7 +15,7 @@ import {
   fetchLatestTelemetry,
   fetchOverview,
 } from "@/lib/devicesApi";
-import { computeStatus } from "@/lib/deviceStatus";
+import { computeStatus, statusFromUnits } from "@/lib/deviceStatus";
 import { queryKeys } from "@/lib/queryKeys";
 
 // Polling intervals are the fallback path — the WebSocket normally pushes
@@ -133,7 +133,8 @@ export function useDeviceFleet(params) {
       return {
         ...device,
         reading,
-        status: computeStatus(device, reading),
+        // With inverter rollup: offline once none of its inverters is online.
+        status: statusFromUnits(roll?.unit_count, roll?.units_online, computeStatus(device, reading)),
         unitCount: roll?.unit_count ?? null,
         unitsOnline: roll?.units_online ?? null,
         unitsFaulted: roll?.units_faulted ?? null,
@@ -145,7 +146,7 @@ export function useDeviceFleet(params) {
         hwFault: reading?.hw_fault ?? false,
       };
     });
-  }, [devicesQuery.data, telemetryQuery.data]);
+  }, [devicesQuery.data, telemetryQuery.data, summaryQuery.data]);
 
   return {
     fleet,

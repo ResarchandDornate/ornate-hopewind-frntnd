@@ -34,6 +34,8 @@ import { useGeneration } from "@/hooks/useDevices";
 import { CHART_INTERVAL_MINUTES, fetchDevice, fetchInverterCommands, fetchReadings } from "@/lib/devicesApi";
 import {
   computeStatus,
+  generationStatus,
+  statusFromUnits,
   formatFaultBitmask,
   formatLastSeen,
   hasActiveFault,
@@ -226,7 +228,14 @@ export default function DeviceDetailPage({ unitId = null, deviceId = null, embed
   // site total, i.e. on a logger with several inverters.
   const openBreakdown = (focus) => (fleet ? () => setBreakdown(focus) : undefined);
   const todayYield = fleet ? fleet.todayKwh : latest?.today_energy_kwh ?? todayAggregate;
-  const status = device ? computeStatus(device, latest) : "unknown";
+  // Online = fresh data AND some generation in the last 20 min. On a logger,
+  // offline once none of its inverters is online; on one inverter, from its
+  // own recent readings.
+  const status = !device
+    ? "unknown"
+    : unitId != null
+      ? generationStatus(rawReadings)
+      : statusFromUnits(unitsQuery.data?.unit_count, unitsQuery.data?.units_online, computeStatus(device, latest));
   // Utility three-phase inverters report line voltage (Uab/Ubc/Uca); smaller
   // devices report phase-to-neutral. Chart whichever actually arrived.
   const usesLineVoltage = latest?.voltage_ab !== null && latest?.voltage_ab !== undefined;

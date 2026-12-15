@@ -45,6 +45,24 @@ export function statusFromLastSeen(lastSeen, now = Date.now()) {
   return Number.isFinite(t) && now - t < OFFLINE_AFTER_MS ? "live" : "offline";
 }
 
+// An inverter that keeps reporting but produces nothing (SolarEdge sends empty
+// power all night) is offline too: online needs fresh data AND some generation
+// (power > 0) within the same 20 minutes. Mirrors the backend's is_online.
+export function generationStatus(readings, now = Date.now()) {
+  const recent = (readings || []).filter((r) => {
+    const t = r?.timestamp ? new Date(r.timestamp).getTime() : NaN;
+    return Number.isFinite(t) && now - t < OFFLINE_AFTER_MS && !r.queued_offline;
+  });
+  return recent.some((r) => Number(r.power) > 0) ? "live" : "offline";
+}
+
+// Status of one datalogger from its inverters: offline when it has inverters
+// and none of them is online (all asleep, stopped, or producing nothing).
+export function statusFromUnits(unitCount, unitsOnline, fallback) {
+  if (unitCount > 0 && unitsOnline != null) return unitsOnline > 0 ? "live" : "offline";
+  return fallback;
+}
+
 export function computeStatus(device, reading) {
   return statusFromLastSeen(device?.last_heard_at || device?.last_seen || reading?.timestamp);
 }
