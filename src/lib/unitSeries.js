@@ -1,8 +1,6 @@
 import { seriesColor } from "@/lib/chartTheme";
 import { formatBucketLabel } from "@/lib/format";
 
-/** Dash per series WITHIN one inverter: solid, dashed, dotted, … */
-export const LINE_DASHES = [undefined, "7 4", "2 3", "10 3 2 3"];
 
 /**
  * Merge several inverters' readings onto one time axis for a single chart.
@@ -14,8 +12,7 @@ export const LINE_DASHES = [undefined, "7 4", "2 3", "10 3 2 3"];
  * report without inventing data across a real gap such as night.
  *
  * `series(reading)` returns { suffix: value } for one reading, e.g.
- * { "PV1": 7.2, "PV2": 6.9 }. Every inverter keeps ONE colour; its series are
- * told apart by dash pattern.
+ * { "PV1": 7.2, "PV2": 6.9 }. Every line gets its own solid colour.
  */
 export function mergeUnitSeries(groups, series, { bucketMinutes = 15, carryBuckets = 2 } = {}) {
   const size = bucketMinutes * 60 * 1000;
@@ -45,8 +42,9 @@ export function mergeUnitSeries(groups, series, { bucketMinutes = 15, carryBucke
       lines.push({
         key: `g${groupIndex}_${suffix}`,
         name: `${group.label} · ${suffix}`,
-        color: seriesColor(groupIndex),
-        dash: LINE_DASHES[i % LINE_DASHES.length],
+        // Every line its own colour, all solid (user preference: no dashes).
+        color: seriesColor(lines.length),
+        dash: undefined,
       })
     );
   });

@@ -110,9 +110,8 @@ export default function PowerConversionChart({ readings = [], height = 280 }) {
 }
 
 /**
- * DC input vs AC output for several inverters on one chart. Each inverter
- * keeps one colour; AC is the solid line and DC the dashed one, so the gap
- * between a same-coloured pair is that inverter's conversion loss.
+ * DC input vs AC output for several inverters on one chart, one colour per
+ * line; the gap between an inverter's AC and DC lines is its conversion loss.
  */
 export function PowerConversionMultiChart({ groups = [], height = 320 }) {
   const { data, lines } = useMemo(
@@ -173,8 +172,7 @@ export function PowerConversionMultiChart({ groups = [], height = 320 }) {
         </LineChart>
       </ResponsiveContainer>
       <p className="mt-2 text-xs text-slate-500">
-        Solid = AC output, dashed = DC input. The gap between an inverter&apos;s two lines is its
-        conversion loss.
+        The gap between an inverter&apos;s AC and DC lines is its conversion loss.
       </p>
     </>
   );

@@ -455,7 +455,7 @@ export default function DeviceDetailPage({ unitId = null, deviceId = null, embed
         title="DC input vs AC output"
         subtitle={
           unitGroups.length > 1
-            ? "Every inverter, one colour each — conversion across the selected range"
+            ? "Every inverter on one chart — conversion across the selected range"
             : "Conversion across the selected range"
         }
       >
