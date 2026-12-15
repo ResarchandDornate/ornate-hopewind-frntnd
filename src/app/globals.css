@@ -422,3 +422,24 @@ body {
   0%, 100% { transform: scale(1); }
   50% { transform: scale(1.25); }
 }
+
+/* Dashboard power-flow topology: marching dashes and pulsing status halos. */
+@keyframes pf-flow {
+  to { stroke-dashoffset: -48; }
+}
+.pf-dash {
+  animation: pf-flow 2s linear infinite;
+}
+@keyframes pf-pulse-kf {
+  0%, 100% { opacity: 0.15; }
+  50% { opacity: 0.55; }
+}
+.pf-pulse {
+  animation: pf-pulse-kf 2.4s ease-in-out infinite;
+}
+.pf-node { transition: opacity 150ms; }
+.pf-node:hover { opacity: 0.85; }
+@media (prefers-reduced-motion: reduce) {
+  .pf-dash, .pf-pulse { animation: none; }
+  .pf-particle { display: none; }
+}

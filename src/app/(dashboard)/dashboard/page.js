@@ -9,6 +9,7 @@ import GenerationChart from "@/components/charts/GenerationChart";
 import StatusDonut from "@/components/charts/StatusDonut";
 import DeviceTable from "@/components/DeviceTable";
 import KpiCard from "@/components/KpiCard";
+import PowerFlowTopology from "@/components/PowerFlowTopology";
 import Topbar from "@/components/Topbar";
 import { Card, ErrorState, LoadingBlock, PageBody, SegmentedControl } from "@/components/ui";
 import { useDeviceFleet, useEnergySummary, useGeneration, useOverview } from "@/hooks/useDevices";
@@ -88,6 +89,17 @@ export default function DashboardPage() {
             loading={overviewQuery.isLoading}
           />
         </div>
+
+        <Card
+          title="Live power flow"
+          subtitle="Inverters → datalogger → site bus → grid. Click any inverter or logger to open it."
+        >
+          {fleetLoading ? (
+            <LoadingBlock label="Loading topology…" />
+          ) : (
+            <PowerFlowTopology fleet={fleet} />
+          )}
+        </Card>
 
         <Card
           title="Generation"
