@@ -2,7 +2,16 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { AlertTriangle, BarChart3, Cpu, LayoutDashboard, LogOut, Settings } from "lucide-react";
+import {
+  AlertTriangle,
+  BarChart3,
+  ChevronsLeft,
+  ChevronsRight,
+  Cpu,
+  LayoutDashboard,
+  LogOut,
+  Settings,
+} from "lucide-react";
 
 import { clearSession } from "@/lib/auth";
 import { showSuccess } from "@/lib/toast";
@@ -19,7 +28,9 @@ const NAV = [
   { href: "/settings", label: "Settings", icon: Settings },
 ];
 
-export default function Sidebar({ onNavigate }) {
+// collapsed: icon-only rail (desktop). onToggle: arrow button — collapses the
+// rail on desktop, closes the drawer on mobile. Omit onToggle to hide it.
+export default function Sidebar({ onNavigate, collapsed = false, onToggle, toggleLabel }) {
   const pathname = usePathname();
   const router = useRouter();
 
@@ -30,20 +41,41 @@ export default function Sidebar({ onNavigate }) {
   };
 
   return (
-    <aside className="glass-dark flex h-full w-64 shrink-0 flex-col text-slate-300">
+    <aside
+      className={`glass-dark flex h-full shrink-0 flex-col text-slate-300 transition-[width] duration-200 ${
+        collapsed ? "w-[72px]" : "w-64"
+      }`}
+    >
       {/* Brand */}
-      <div className="relative flex items-center gap-3 px-5 py-5">
+      <div
+        className={`relative flex items-center gap-3 py-5 ${
+          collapsed ? "flex-col px-2" : "px-5"
+        }`}
+      >
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src="/icon.png" alt="Ornate Solar" className="h-9 w-auto shrink-0 object-contain" />
-        <div className="min-w-0">
-          <p className="text-sm font-semibold leading-tight text-white">Ornate Solar</p>
-          <p className="text-[11px] uppercase tracking-wide text-slate-400">Krishna Box</p>
-        </div>
+        {!collapsed && (
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-semibold leading-tight text-white">Ornate Solar</p>
+            <p className="text-[11px] uppercase tracking-wide text-slate-400">Krishna Box</p>
+          </div>
+        )}
+        {onToggle && (
+          <button
+            type="button"
+            onClick={onToggle}
+            aria-label={toggleLabel || (collapsed ? "Expand sidebar" : "Collapse sidebar")}
+            title={toggleLabel || (collapsed ? "Expand sidebar" : "Collapse sidebar")}
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/10 text-slate-400 transition hover:border-orange-400/40 hover:bg-white/5 hover:text-orange-300"
+          >
+            {collapsed ? <ChevronsRight size={16} /> : <ChevronsLeft size={16} />}
+          </button>
+        )}
         <span className="absolute inset-x-0 bottom-0 h-px bg-white/10" />
       </div>
 
       <nav className="scrollbar-thin flex-1 overflow-y-auto px-3 py-4">
-        <p className="hud-label mb-2 px-3">Workspace</p>
+        {!collapsed && <p className="hud-label mb-2 px-3">Workspace</p>}
         <ul className="space-y-1">
           {NAV.map((item) => {
             const Icon = item.icon;
@@ -58,14 +90,41 @@ export default function Sidebar({ onNavigate }) {
                   href={item.href}
                   onClick={onNavigate}
                   aria-current={active ? "page" : undefined}
-                  className={`relative flex items-center gap-3 overflow-hidden rounded-lg px-3 py-2.5 text-sm font-medium transition ${
-                    active ? "nav-active text-orange-300" : "hover:bg-white/5 hover:text-white"
-                  }`}
+                  title={collapsed ? item.label : undefined}
+                  className={`relative flex items-center gap-3 overflow-hidden rounded-lg py-2.5 text-sm font-medium transition ${
+                    collapsed ? "justify-center px-0" : "px-3"
+                  } ${active ? "nav-active text-orange-300" : "hover:bg-white/5 hover:text-white"}`}
                 >
                   <Icon size={18} />
-                  <span>{item.label}</span>
+                  {!collapsed && <span>{item.label}</span>}
                 </Link>
-                {item.children && (
+                {item.children && collapsed && (
+                  <ul className="mt-1 space-y-1">
+                    {item.children.map((child) => {
+                      const ChildIcon = child.icon;
+                      const childActive =
+                        pathname === child.href || pathname.startsWith(`${child.href}/`);
+                      return (
+                        <li key={child.href}>
+                          <Link
+                            href={child.href}
+                            onClick={onNavigate}
+                            aria-current={childActive ? "page" : undefined}
+                            title={child.label}
+                            className={`relative flex items-center justify-center overflow-hidden rounded-lg py-2 text-sm font-medium transition ${
+                              childActive
+                                ? "nav-active text-orange-300"
+                                : "text-slate-400 hover:bg-white/5 hover:text-white"
+                            }`}
+                          >
+                            <ChildIcon size={16} />
+                          </Link>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+                {item.children && !collapsed && (
                   // Tree lines: a vertical rail from the parent's icon, with a
                   // curved elbow into each child.
                   <ul className="mt-1 space-y-1">
@@ -110,12 +169,17 @@ export default function Sidebar({ onNavigate }) {
         <button
           type="button"
           onClick={handleLogout}
-          className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-300 transition hover:bg-red-500/10 hover:text-red-400"
+          title={collapsed ? "Sign Out" : undefined}
+          className={`flex w-full items-center gap-3 rounded-lg py-2.5 text-sm font-medium text-slate-300 transition hover:bg-red-500/10 hover:text-red-400 ${
+            collapsed ? "justify-center px-0" : "px-3"
+          }`}
         >
           <LogOut size={18} />
-          <span>Sign Out</span>
+          {!collapsed && <span>Sign Out</span>}
         </button>
-        <p className="readout mt-3 text-center text-[10px] text-slate-500">v1.0 · © Ornate Solar</p>
+        {!collapsed && (
+          <p className="readout mt-3 text-center text-[10px] text-slate-500">v1.0 · © Ornate Solar</p>
+        )}
       </div>
     </aside>
   );

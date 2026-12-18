@@ -16,6 +16,19 @@ export default function DashboardLayout({ children }) {
   const router = useRouter();
   const [authChecked, setAuthChecked] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  // Desktop sidebar collapsed to an icon rail; remembered across visits.
+  const [navCollapsed, setNavCollapsed] = useState(false);
+
+  useEffect(() => {
+    setNavCollapsed(localStorage.getItem("sidebar-collapsed") === "1");
+  }, []);
+
+  const toggleNav = useCallback(() => {
+    setNavCollapsed((prev) => {
+      localStorage.setItem("sidebar-collapsed", prev ? "0" : "1");
+      return !prev;
+    });
+  }, []);
 
   useEffect(() => {
     if (!isAuthenticated()) {
@@ -47,7 +60,7 @@ export default function DashboardLayout({ children }) {
     <ShellContext.Provider value={shell}>
       <div className="flex min-h-screen">
         <div className="sticky top-0 hidden h-screen md:block">
-          <Sidebar />
+          <Sidebar collapsed={navCollapsed} onToggle={toggleNav} />
         </div>
 
         {mobileNavOpen && (
@@ -59,7 +72,11 @@ export default function DashboardLayout({ children }) {
               className="absolute inset-0 bg-slate-900/50"
             />
             <div className="absolute inset-y-0 left-0 h-full">
-              <Sidebar onNavigate={() => setMobileNavOpen(false)} />
+              <Sidebar
+                onNavigate={() => setMobileNavOpen(false)}
+                onToggle={() => setMobileNavOpen(false)}
+                toggleLabel="Close navigation"
+              />
             </div>
           </div>
         )}
