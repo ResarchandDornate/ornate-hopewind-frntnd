@@ -42,6 +42,13 @@ const GRID_X = 1090;
 const SOLAR = "#f59e0b";
 const EXPORT = "#22c55e";
 const IMPORT = "#f43f5e";
+const LOAD = "#a78bfa";
+
+// Site wiring the telemetry cannot see: a third inverter on the AC bus that
+// is NOT monitored and is not drawn. It mirrors the Fronius unit (same model,
+// same array), so its output is taken as equal to the Fronius reading and is
+// added to the site AC bus only. Match is on the unit's label/name.
+const HIDDEN_MIRROR_OF = /fronius/i;
 const DATA = "#38bdf8";
 
 function isFresh(ts, now) {
@@ -70,6 +77,10 @@ export function buildModel(fleet, unitsById, now, metersById = {}) {
       online,
       units,
       power: units.reduce((s, u) => s + u.power, 0),
+      // Unmonitored twin of the Fronius — counted on the bus, never drawn.
+      hiddenPower: units
+        .filter((u) => u.online && HIDDEN_MIRROR_OF.test(u.label))
+        .reduce((s, u) => s + u.power, 0),
     };
   });
 
@@ -134,8 +145,17 @@ export function buildModel(fleet, unitsById, now, metersById = {}) {
       }
     : null;
 
-  const total = groups.reduce((s, g) => s + g.power, 0);
+  // Site AC bus = every monitored inverter + the hidden Fronius twin.
+  const total = groups.reduce((s, g) => s + g.power + g.hiddenPower, 0);
+  // Meter active power is signed: negative = export, positive = import.
+  //   load = site AC bus − export  (= bus + meter power)
+  //   grid = site AC bus − load    (= −meter power; + export, − import)
+  const meterKw = meter?.online && meter.power != null ? meter.power : null;
+  const load = meterKw == null ? null : total + meterKw;
+  const grid = meterKw == null ? null : total - load;
   return {
+    load,
+    grid,
     groups: shown,
     loggerCount: groups.length,
     height,
@@ -242,7 +262,7 @@ function Cable({ d, power, peak, online, color }) {
   const frac = flowing ? Math.min(1, power / peak) : 0;
   const core = flowing ? 2 + 2.6 * frac : 1.6;
   const dur = 4.4 - 2.8 * frac;
-  const glow = color === EXPORT ? "export" : color === IMPORT ? "import" : "solar";
+  const glow = color === EXPORT ? "export" : color === IMPORT ? "import" : color === LOAD ? "violet" : "solar";
   return (
     <g>
       <path d={d} fill="none" stroke="#020617" strokeWidth={core + 6} strokeLinecap="round" strokeOpacity={0.9} />
@@ -335,7 +355,7 @@ function Antenna({ x, y, online }) {
   );
 }
 
-function GridTower({ x, y, active, total }) {
+function GridTower({ x, y, active, total, grid }) {
   const front = active ? "#86efac" : "#94a3b8";
   const back = active ? "#166534" : "#334155";
   const legs = "M-26,70 L-8,-44 L8,-44 L26,70";
@@ -394,8 +414,16 @@ function GridTower({ x, y, active, total }) {
       <text y={100} textAnchor="middle" fontSize={11} fontWeight={700} letterSpacing="0.14em" fill="#94a3b8">
         UTILITY GRID
       </text>
-      <text y={118} textAnchor="middle" fontSize={14} fontWeight={800} fill={active ? "#86efac" : "#64748b"}>
-        {active ? `${formatPower(total)} export` : "No export"}
+      <text y={118} textAnchor="middle" fontSize={14} fontWeight={800} fill={grid != null && grid < 0 ? "#fda4af" : active ? "#86efac" : "#64748b"}>
+        {grid != null
+          ? grid < 0
+            ? `${formatPower(-grid)} import`
+            : grid > 0
+              ? `${formatPower(grid)} export`
+              : "No flow"
+          : active
+            ? `${formatPower(total)} export`
+            : "No export"}
       </text>
     </g>
   );
@@ -439,13 +467,16 @@ export default function PowerFlowTopology({ fleet }) {
 }
 
 export function Scene({ model, onOpen }) {
-  const { groups, height, busY, total, maxUnit, meter } = model;
-  const exporting = total > 0;
+  const { groups, height, busY, total, maxUnit, meter, load, grid } = model;
+  // With a live meter the grid direction comes from its signed power;
+  // without one, any generation is assumed to be leaving for the grid.
+  const exporting = grid != null ? grid > 0 : total > 0;
   const busCy = busY;
   // Grid direction from the meter's counters over the last interval: more
   // imported than exported means the site drew from the grid.
   const last = meter?.online ? meter.energy?.last : null;
-  const importing = !!last && (last.imp ?? 0) > (last.exp ?? 0) && last.impKw > 0;
+  const importing = grid != null && grid < 0;
+  const gridFlow = grid == null ? total : Math.abs(grid);
 
   return (
     <div
@@ -467,7 +498,15 @@ export function Scene({ model, onOpen }) {
         </span>
         <span className="text-sm font-semibold tracking-tight text-[#f1f5f9]">Plant single-line view</span>
         <div className="ml-auto flex flex-wrap gap-2">
-          <Chip label="Generation" value={formatPower(total)} tone={exporting ? "amber" : "slate"} />
+          <Chip label="Site AC bus" value={formatPower(total)} tone={total > 0 ? "amber" : "slate"} />
+          {load != null && <Chip label="Load" value={formatPower(load)} tone="slate" />}
+          {grid != null && (
+            <Chip
+              label={grid < 0 ? "Grid import" : "Grid export"}
+              value={formatPower(Math.abs(grid))}
+              tone={grid < 0 ? "slate" : "emerald"}
+            />
+          )}
           <Chip label="Inverters online" value={`${model.unitsOnline}/${model.unitCount}`} tone="emerald" />
           <Chip label="Loggers online" value={`${model.loggersOnline}/${model.loggerCount}`} tone="sky" />
         </div>
@@ -531,27 +570,37 @@ export function Scene({ model, onOpen }) {
           )}
           {meter ? (
             <>
-              <Cable
-                d={`M${BUS.x + BUS.w + 18},${busCy - 6} L${METER.x},${busCy - 6}`}
-                power={total}
-                peak={total || 1}
-                online={exporting}
-                color={EXPORT}
-              />
+              {importing ? (
+                <Cable
+                  d={`M${METER.x},${busCy - 6} L${BUS.x + BUS.w + 18},${busCy - 6}`}
+                  power={gridFlow}
+                  peak={gridFlow || 1}
+                  online
+                  color={IMPORT}
+                />
+              ) : (
+                <Cable
+                  d={`M${BUS.x + BUS.w + 18},${busCy - 6} L${METER.x},${busCy - 6}`}
+                  power={gridFlow}
+                  peak={gridFlow || 1}
+                  online={exporting}
+                  color={EXPORT}
+                />
+              )}
               {importing ? (
                 // Drawn grid -> meter so the pulses travel INTO the site.
                 <Cable
                   d={`M${GRID_X - 30},${busCy - 6} L${METER.x + METER.w + D},${busCy - 6}`}
-                  power={last.impKw * 1000}
-                  peak={last.impKw * 1000}
+                  power={gridFlow}
+                  peak={gridFlow || 1}
                   online
                   color={IMPORT}
                 />
               ) : (
                 <Cable
                   d={`M${METER.x + METER.w + D},${busCy - 6} L${GRID_X - 30},${busCy - 6}`}
-                  power={total}
-                  peak={total || 1}
+                  power={gridFlow}
+                  peak={gridFlow || 1}
                   online={exporting}
                   color={EXPORT}
                 />
@@ -700,9 +749,41 @@ export function Scene({ model, onOpen }) {
             </Block>
           )}
 
+          {load != null && (
+            <>
+              <Cable
+                d={`M${BUS.x + BUS.w / 2},${busCy + BUS.h / 2 + 6} L${BUS.x + BUS.w / 2},${busCy + BUS.h / 2 + 62}`}
+                power={Math.max(0, load)}
+                peak={Math.max(1, total)}
+                online
+                color={LOAD}
+              />
+              <Block
+                x={BUS.x}
+                y={busCy + BUS.h / 2 + 62 + 34}
+                w={BUS.w}
+                h={68}
+                tone="violet"
+                rim="violet"
+                rimOn={load > 0}
+                label="Site load"
+              >
+                <text x={BUS.w / 2} y={18} textAnchor="middle" fontSize={9.5} fontWeight={800} letterSpacing="0.16em" fill="#c4b5fd">
+                  SITE LOAD
+                </text>
+                <text x={BUS.w / 2} y={44} textAnchor="middle" fontSize={20} fontWeight={800} fill="#f8fafc" style={{ fontVariantNumeric: "tabular-nums" }}>
+                  {formatPower(load)}
+                </text>
+                <text x={BUS.w / 2} y={60} textAnchor="middle" fontSize={8.5} fill="#a5b4fc">
+                  bus − grid export
+                </text>
+              </Block>
+            </>
+          )}
+
           {meter && <MeterEnergyPanel x={METER.x - 10} y={busCy + METER.h + 12} meter={meter} />}
 
-          <GridTower x={GRID_X + 16} y={busCy - 10} active={exporting || importing} total={total} />
+          <GridTower x={GRID_X + 16} y={busCy - 10} active={exporting || importing} total={total} grid={grid} />
         </svg>
       </div>
 
@@ -710,7 +791,8 @@ export function Scene({ model, onOpen }) {
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-white/5 px-5 py-2.5 text-[11px] text-[#94a3b8]">
         <LegendItem color={SOLAR} label="Inverter output (moving = power flowing)" />
         <LegendItem color={EXPORT} label="Export to grid" />
-        {meter && <LegendItem color={IMPORT} label="Import from grid (meter counters)" />}
+        {meter && <LegendItem color={IMPORT} label="Import from grid" />}
+        {load != null && <LegendItem color={LOAD} label="Site load" />}
         <LegendItem color={DATA} dashed label="Data link · datalogger reads inverter" />
         <LegendItem color="#475569" dashed label="Offline · no generation for 20 min" />
         <span className="ml-auto text-[#64748b]">Click any inverter or logger to open it</span>
