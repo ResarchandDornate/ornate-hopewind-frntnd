@@ -27,6 +27,7 @@ const TV_SCALE = 0.67;
 // innerWidth is the viewport and is NOT affected by CSS zoom, so re-running
 // this on resize can never feed back on itself.
 const AUTO_STEPS = [
+  [2560, 0.67],
   [1920, 0.8],
   [1680, 0.85],
   [1440, 0.9],

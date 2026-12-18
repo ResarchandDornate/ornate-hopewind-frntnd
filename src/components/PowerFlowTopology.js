@@ -24,6 +24,7 @@ import { queryKeys } from "@/lib/queryKeys";
  */
 
 const W = 1180;
+const SVG_MAX_W = 1240; // px — see the <svg> style
 const ROW = 84; // inverter pitch - leaves clear space between inverters
 const GROUP_GAP = 56;
 const TOP = 40;
@@ -509,8 +510,10 @@ export function Scene({ model, onOpen }) {
       <div className="scroll-thin overflow-x-auto">
         <svg
           viewBox={`0 0 ${W} ${height}`}
-          className="block h-auto w-full"
-          style={{ minWidth: 760, fontFamily: "Inter, ui-sans-serif, system-ui, sans-serif" }}
+          className="mx-auto block h-auto w-full"
+          // Cap at ~native size: on a wide/TV screen a full-width SVG blows every
+          // label and box up 2x. Centred, the diagram keeps a laptop-like scale.
+          style={{ minWidth: 760, maxWidth: SVG_MAX_W, fontFamily: "Inter, ui-sans-serif, system-ui, sans-serif" }}
           shapeRendering="geometricPrecision"
           textRendering="geometricPrecision"
         >
