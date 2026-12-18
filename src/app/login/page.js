@@ -47,7 +47,7 @@ export default function LoginPage() {
     "flex items-center rounded-lg border border-(--border-solid) bg-(--surface-solid) px-4 transition focus-within:border-orange-400";
 
   return (
-    <div className="flex min-h-screen items-center justify-center px-4 py-8">
+    <div className="flex min-h-[calc(100vh/var(--app-zoom,1))] items-center justify-center px-4 py-8">
       {/* Theme switch before sign-in: whoever opens this on a wall display
           should not have to authenticate first to turn the lights down. */}
       <div className="absolute right-4 top-4">

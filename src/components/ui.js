@@ -113,5 +113,11 @@ export function SegmentedControl({ options, value, onChange, size = "md" }) {
 
 /** Page body wrapper - one place controlling gutters and max width. */
 export function PageBody({ children, className = "" }) {
-  return <div className={`flex-1 space-y-5 p-4 md:p-6 ${className}`}>{children}</div>;
+  // Capped and centred on very wide screens so cards and charts do not
+  // stretch into thin, unreadable strips.
+  return (
+    <div className={`mx-auto w-full max-w-[2400px] flex-1 space-y-5 p-4 md:p-6 2xl:p-8 ${className}`}>
+      {children}
+    </div>
+  );
 }

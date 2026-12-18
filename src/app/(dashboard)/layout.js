@@ -50,7 +50,7 @@ export default function DashboardLayout({ children }) {
 
   if (!authChecked) {
     return (
-      <div className="flex min-h-screen items-center justify-center">
+      <div className="flex min-h-[calc(100vh/var(--app-zoom,1))] items-center justify-center">
         <div className="h-10 w-10 animate-spin rounded-full border-4 border-orange-500 border-t-transparent" />
       </div>
     );
@@ -58,8 +58,8 @@ export default function DashboardLayout({ children }) {
 
   return (
     <ShellContext.Provider value={shell}>
-      <div className="flex min-h-screen">
-        <div className="sticky top-0 hidden h-screen md:block">
+      <div className="flex min-h-[calc(100vh/var(--app-zoom,1))]">
+        <div className="sticky top-0 hidden h-[calc(100vh/var(--app-zoom,1))] md:block">
           <Sidebar collapsed={navCollapsed} onToggle={toggleNav} />
         </div>
 

@@ -89,7 +89,7 @@ export default function SignupPage() {
   const inputClass = "ml-3 flex-1 bg-transparent py-3 text-slate-800 outline-none";
 
   return (
-    <div className="flex min-h-screen items-center justify-center px-4 py-8">
+    <div className="flex min-h-[calc(100vh/var(--app-zoom,1))] items-center justify-center px-4 py-8">
       <div className="absolute right-4 top-4">
         <ThemeToggle />
       </div>

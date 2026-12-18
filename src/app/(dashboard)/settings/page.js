@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Database, KeyRound, Radio, User } from "lucide-react";
 
 import { useShell } from "@/components/ShellContext";
+import DisplayScalePicker from "@/components/DisplayScalePicker";
 import { ThemePicker } from "@/components/ThemeToggle";
 import Topbar from "@/components/Topbar";
 import { Card, PageBody } from "@/components/ui";
@@ -125,6 +126,17 @@ export default function SettingsPage() {
               </p>
             </div>
             <ThemePicker />
+          </div>
+          <div className="mt-5 flex flex-wrap items-center justify-between gap-4 border-t border-(--border-solid) pt-5">
+            <div className="min-w-0">
+              <p className="text-sm font-medium text-slate-700">Display size</p>
+              <p className="mt-0.5 text-xs text-slate-500">
+                For TVs and wall screens. Auto shrinks the layout on smart-TV
+                browsers; pick 80% or 67% if everything still looks too big.
+                Tip: open the portal with <span className="readout">?scale=80</span> to set it from a TV remote.
+              </p>
+            </div>
+            <DisplayScalePicker />
           </div>
         </Card>
 

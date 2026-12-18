@@ -188,7 +188,7 @@ export default function InverterBreakdownModal({ open, focus: initialFocus, unit
       className="fixed inset-0 z-[60] flex items-center justify-center p-4"
     >
       <div className="absolute inset-0 bg-slate-950/60 backdrop-blur-sm" aria-hidden="true" onClick={onClose} />
-      <div className="relative flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-(--border-solid) bg-(--surface-solid) shadow-xl">
+      <div className="relative flex max-h-[calc(90vh/var(--app-zoom,1))] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-(--border-solid) bg-(--surface-solid) shadow-xl">
         <div className="flex items-start justify-between gap-3 border-b border-(--border-solid) px-6 py-4">
           <div>
             <h2 id="inv-breakdown-title" className="text-lg font-semibold tracking-tight text-slate-900">

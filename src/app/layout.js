@@ -1,6 +1,7 @@
 import { Geist, Geist_Mono } from "next/font/google";
 
 import Providers from "@/components/Providers";
+import { SCALE_INIT_SCRIPT } from "@/lib/displayScale";
 import { THEME_INIT_SCRIPT } from "@/lib/theme";
 import "./globals.css";
 
@@ -33,6 +34,8 @@ export default function RootLayout({ children }) {
             a problem: the tag ships in the SSR'd HTML and runs there, and it
             must NOT run again on a client render. */}
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+        {/* Display size (TV / wall screen zoom) — also pre-paint. */}
+        <script dangerouslySetInnerHTML={{ __html: SCALE_INIT_SCRIPT }} />
       </head>
       <body className="min-h-full">
         <Providers>{children}</Providers>
