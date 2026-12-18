@@ -7,6 +7,7 @@ import { useQueries } from "@tanstack/react-query";
 import { fetchDeviceUnits, fetchMeter } from "@/lib/devicesApi";
 import { OFFLINE_AFTER_MS } from "@/lib/deviceStatus";
 import { formatPower, unitLabel } from "@/lib/format";
+import { meterEnergy, sumMeterEnergy } from "@/lib/meterEnergy";
 import { queryKeys } from "@/lib/queryKeys";
 
 /**
@@ -40,6 +41,7 @@ const GRID_X = 1090;
 
 const SOLAR = "#f59e0b";
 const EXPORT = "#22c55e";
+const IMPORT = "#f43f5e";
 const DATA = "#38bdf8";
 
 function isFresh(ts, now) {
@@ -94,7 +96,8 @@ export function buildModel(fleet, unitsById, now, metersById = {}) {
     ? (Math.min(...shownUnits.map((u) => u.y)) + Math.max(...shownUnits.map((u) => u.y))) / 2
     : 180;
   // Tall enough for the grid tower and its label below the bus line.
-  const height = Math.max(content, 360, busY + 130);
+  // Room under the meter for its import/export readout.
+  const height = Math.max(content, 360, busY + 240);
   // Spread the incoming cables down the bus face so they do not all land on
   // one pixel.
   const reach = Math.min(BUS.h - 30, Math.max(0, (shownUnits.length - 1) * 18));
@@ -111,6 +114,12 @@ export function buildModel(fleet, unitsById, now, metersById = {}) {
       serial: m.meter_serial,
       online: isFresh(m.latest?.timestamp, now),
       power: m.latest?.power == null ? null : Number(m.latest.power),
+      // Period energy from the lifetime counters (latest minus previous /
+      // minus first-of-today) — see lib/meterEnergy.
+      energy: meterEnergy(
+        (metersById[device.id]?.results ?? []).filter((r) => r.meter_id === m.meter_id),
+        now
+      ),
     }))
   );
   const meterOnline = meters.filter((m) => m.online);
@@ -121,6 +130,7 @@ export function buildModel(fleet, unitsById, now, metersById = {}) {
         power: meterOnline.length ? meterOnline.reduce((s, m) => s + (m.power ?? 0), 0) : null,
         title: meters.length === 1 ? `Meter ${meters[0].meterId}` : `${meters.length} meters`,
         serial: meters.length === 1 ? meters[0].serial : null,
+        energy: sumMeterEnergy(meterOnline.map((m) => m.energy)),
       }
     : null;
 
@@ -232,7 +242,7 @@ function Cable({ d, power, peak, online, color }) {
   const frac = flowing ? Math.min(1, power / peak) : 0;
   const core = flowing ? 2 + 2.6 * frac : 1.6;
   const dur = 4.4 - 2.8 * frac;
-  const glow = color === EXPORT ? "export" : "solar";
+  const glow = color === EXPORT ? "export" : color === IMPORT ? "import" : "solar";
   return (
     <g>
       <path d={d} fill="none" stroke="#020617" strokeWidth={core + 6} strokeLinecap="round" strokeOpacity={0.9} />
@@ -432,6 +442,10 @@ export function Scene({ model, onOpen }) {
   const { groups, height, busY, total, maxUnit, meter } = model;
   const exporting = total > 0;
   const busCy = busY;
+  // Grid direction from the meter's counters over the last interval: more
+  // imported than exported means the site drew from the grid.
+  const last = meter?.online ? meter.energy?.last : null;
+  const importing = !!last && (last.imp ?? 0) > (last.exp ?? 0) && last.impKw > 0;
 
   return (
     <div
@@ -524,13 +538,24 @@ export function Scene({ model, onOpen }) {
                 online={exporting}
                 color={EXPORT}
               />
-              <Cable
-                d={`M${METER.x + METER.w + D},${busCy - 6} L${GRID_X - 30},${busCy - 6}`}
-                power={total}
-                peak={total || 1}
-                online={exporting}
-                color={EXPORT}
-              />
+              {importing ? (
+                // Drawn grid -> meter so the pulses travel INTO the site.
+                <Cable
+                  d={`M${GRID_X - 30},${busCy - 6} L${METER.x + METER.w + D},${busCy - 6}`}
+                  power={last.impKw * 1000}
+                  peak={last.impKw * 1000}
+                  online
+                  color={IMPORT}
+                />
+              ) : (
+                <Cable
+                  d={`M${METER.x + METER.w + D},${busCy - 6} L${GRID_X - 30},${busCy - 6}`}
+                  power={total}
+                  peak={total || 1}
+                  online={exporting}
+                  color={EXPORT}
+                />
+              )}
             </>
           ) : (
             <Cable
@@ -675,7 +700,9 @@ export function Scene({ model, onOpen }) {
             </Block>
           )}
 
-          <GridTower x={GRID_X + 16} y={busCy - 10} active={exporting} total={total} />
+          {meter && <MeterEnergyPanel x={METER.x - 10} y={busCy + METER.h + 12} meter={meter} />}
+
+          <GridTower x={GRID_X + 16} y={busCy - 10} active={exporting || importing} total={total} />
         </svg>
       </div>
 
@@ -683,11 +710,58 @@ export function Scene({ model, onOpen }) {
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-white/5 px-5 py-2.5 text-[11px] text-[#94a3b8]">
         <LegendItem color={SOLAR} label="Inverter output (moving = power flowing)" />
         <LegendItem color={EXPORT} label="Export to grid" />
+        {meter && <LegendItem color={IMPORT} label="Import from grid (meter counters)" />}
         <LegendItem color={DATA} dashed label="Data link · datalogger reads inverter" />
         <LegendItem color="#475569" dashed label="Offline · no generation for 20 min" />
         <span className="ml-auto text-[#64748b]">Click any inverter or logger to open it</span>
       </div>
     </div>
+  );
+}
+
+function kwh(v) {
+  if (v == null) return "—";
+  return `${v >= 100 ? v.toFixed(1) : v.toFixed(2)} kWh`;
+}
+
+// Import / export worked out from the meter's lifetime counters:
+// last interval = latest − previous reading, today = latest − first of today.
+function MeterEnergyPanel({ x, y, meter }) {
+  const last = meter.online ? meter.energy?.last : null;
+  const today = meter.energy?.today;
+  const w = 180;
+  const mono = { fontFamily: "ui-monospace, Menlo, monospace", fontVariantNumeric: "tabular-nums" };
+  const row = (yy, label, value, color, sub) => (
+    <g>
+      <text x={10} y={yy} fontSize={9.5} fontWeight={700} fill={color}>{label}</text>
+      <text x={w - 10} y={yy} fontSize={10.5} fontWeight={700} fill="#f1f5f9" textAnchor="end" style={mono}>
+        {value}
+      </text>
+      {sub && (
+        <text x={w - 10} y={yy + 11} fontSize={8.5} fill="#94a3b8" textAnchor="end" style={mono}>{sub}</text>
+      )}
+    </g>
+  );
+  const avg = (v) => (v == null ? null : `avg ${formatPower(v * 1000)}`);
+  return (
+    <g transform={`translate(${x},${y})`}>
+      <rect width={w} height={132} rx={10} fill="#0b1224" fillOpacity={0.85} stroke="#a78bfa" strokeOpacity={0.3} />
+      <text x={10} y={16} fontSize={8.5} fontWeight={800} letterSpacing="0.14em" fill="#c4b5fd">
+        {last ? `LAST ${Math.round(last.minutes)} MIN` : "LAST INTERVAL"}
+      </text>
+      {last ? (
+        <>
+          {row(32, "▼ IMPORT", kwh(last.imp), "#fda4af", avg(last.impKw))}
+          {row(57, "▲ EXPORT", kwh(last.exp), "#86efac", avg(last.expKw))}
+        </>
+      ) : (
+        <text x={10} y={40} fontSize={10} fill="#64748b">Waiting for 2 readings</text>
+      )}
+      <line x1={10} x2={w - 10} y1={76} y2={76} stroke="#334155" />
+      <text x={10} y={90} fontSize={8.5} fontWeight={800} letterSpacing="0.14em" fill="#c4b5fd">TODAY</text>
+      {row(105, "▼ IMPORT", kwh(today?.imp), "#fda4af")}
+      {row(121, "▲ EXPORT", kwh(today?.exp), "#86efac")}
+    </g>
   );
 }
 
@@ -725,7 +799,7 @@ function Defs() {
     emerald: { front: ["#065f46", "#064e3b"], top: ["#10b981", "#059669"], side: ["#064e3b", "#022c22"] },
     violet: { front: ["#3b2a6b", "#2a1d52"], top: ["#7c5cd6", "#5b3fb5"], side: ["#2a1d52", "#1a1238"] },
   };
-  const glows = { solar: SOLAR, export: EXPORT, cyan: "#38bdf8", red: "#ef4444", violet: "#a78bfa" };
+  const glows = { solar: SOLAR, export: EXPORT, import: IMPORT, cyan: "#38bdf8", red: "#ef4444", violet: "#a78bfa" };
   return (
     <defs>
       {Object.entries(faces).map(([k, f]) => (
