@@ -4,14 +4,15 @@ import { useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { useQueries } from "@tanstack/react-query";
 
-import { fetchDeviceUnits } from "@/lib/devicesApi";
+import { fetchDeviceUnits, fetchMeter } from "@/lib/devicesApi";
 import { OFFLINE_AFTER_MS } from "@/lib/deviceStatus";
 import { formatPower, unitLabel } from "@/lib/format";
 import { queryKeys } from "@/lib/queryKeys";
 
 /**
- * Live plant view: every inverter -> its datalogger -> the site AC bus -> the
- * grid, drawn as solid 3D equipment (lit front / top / side faces) rather than
+ * Live plant view. Power: every inverter -> the site AC bus -> the load meter
+ * -> the grid. Data: each datalogger sits above its inverters and reads them
+ * over a data link (cyan, dashed) - it is not in the power path. Drawn as solid 3D equipment (lit front / top / side faces) rather than
  * a tilted flat picture, so every label stays pin-sharp.
  *
  * A cable carries moving energy pulses only while power really flows through
@@ -21,27 +22,32 @@ import { queryKeys } from "@/lib/queryKeys";
  * of moving pulses stay cheap to animate.
  */
 
-const W = 1120;
-const ROW = 60;
-const GROUP_GAP = 30;
-const TOP = 46;
+const W = 1180;
+const ROW = 84; // inverter pitch - leaves clear space between inverters
+const GROUP_GAP = 56;
+const TOP = 40;
 const D = 14; // depth of every block, in px along the oblique axis
 const DY = 0.72; // vertical rise per px of depth
 
-const INV = { x: 36, w: 236, h: 42 };
-const HUB = { x: 486, w: 184, h: 78 };
-const BUS = { x: 760, w: 176, h: 100 };
-const GRID_X = 1030;
+const TRUNK_X = 38; // vertical data-link trunk, left of the inverters
+const INV = { x: 64, w: 236, h: 42 };
+// The datalogger sits ABOVE its inverters, set in from their left edge.
+const LOG = { x: 96, w: 204, h: 62, gap: 40 };
+const ANTENNA_ROOM = 50;
+const BUS = { x: 500, w: 176, h: 100 };
+const METER = { x: 770, w: 160, h: 84 };
+const GRID_X = 1090;
 
 const SOLAR = "#f59e0b";
 const EXPORT = "#22c55e";
+const DATA = "#38bdf8";
 
 function isFresh(ts, now) {
   const t = ts ? new Date(ts).getTime() : NaN;
   return Number.isFinite(t) && now - t < OFFLINE_AFTER_MS;
 }
 
-export function buildModel(fleet, unitsById, now) {
+export function buildModel(fleet, unitsById, now, metersById = {}) {
   const groups = fleet.map((device) => {
     const units = (unitsById[device.id]?.units ?? []).map((u) => {
       const online = typeof u.is_online === "boolean" ? u.is_online : isFresh(u.latest?.timestamp, now);
@@ -68,36 +74,65 @@ export function buildModel(fleet, unitsById, now) {
   // Offline loggers are left out of the drawing (display only - counts in the
   // header still cover every logger).
   const shown = groups.filter((g) => g.online);
+  // Each group stacks top-down: datalogger, then its inverters below it.
   let y = TOP;
   for (const g of shown) {
-    const span = Math.max(g.units.length * ROW, HUB.h + 44);
-    const pad = (span - g.units.length * ROW) / 2;
+    g.y = y + ANTENNA_ROOM + LOG.h / 2;
+    let bottom = g.y + LOG.h / 2 + 30;
     g.units.forEach((u, i) => {
-      u.y = y + pad + i * ROW + ROW / 2;
+      u.y = g.y + LOG.h / 2 + LOG.gap + INV.h / 2 + i * ROW;
+      bottom = u.y + INV.h / 2;
     });
-    g.y = y + span / 2;
-    y += span + GROUP_GAP;
+    y = bottom + GROUP_GAP;
   }
-  const content = y - GROUP_GAP + TOP;
-  const height = Math.max(content, 340);
-  // Few loggers: centre them on the bus/grid line instead of hugging the top.
-  const shift = (height - content) / 2;
-  for (const g of shown) {
-    g.y += shift;
-    g.units.forEach((u) => {
-      u.y += shift;
-    });
-  }
-  const total = groups.reduce((s, g) => s + g.power, 0);
+  const content = y - GROUP_GAP + 24;
+
   const units = groups.flatMap((g) => g.units);
+  const shownUnits = shown.flatMap((g) => g.units);
+  // The bus sits level with the middle of the inverter stack it collects.
+  const busY = shownUnits.length
+    ? (Math.min(...shownUnits.map((u) => u.y)) + Math.max(...shownUnits.map((u) => u.y))) / 2
+    : 180;
+  // Tall enough for the grid tower and its label below the bus line.
+  const height = Math.max(content, 360, busY + 130);
+  // Spread the incoming cables down the bus face so they do not all land on
+  // one pixel.
+  const reach = Math.min(BUS.h - 30, Math.max(0, (shownUnits.length - 1) * 18));
+  shownUnits.forEach((u, i) => {
+    u.busY = busY - reach / 2 + (shownUnits.length > 1 ? (i * reach) / (shownUnits.length - 1) : 0);
+  });
+
+  // Load meters on the RS485 bus of every logger. Their reading is shown as
+  // reported, never added into generation.
+  const meters = fleet.flatMap((device) =>
+    (metersById[device.id]?.meters ?? []).map((m) => ({
+      id: `${device.id}-${m.meter_id}`,
+      meterId: m.meter_id,
+      serial: m.meter_serial,
+      online: isFresh(m.latest?.timestamp, now),
+      power: m.latest?.power == null ? null : Number(m.latest.power),
+    }))
+  );
+  const meterOnline = meters.filter((m) => m.online);
+  const meter = meters.length
+    ? {
+        count: meters.length,
+        online: meterOnline.length > 0,
+        power: meterOnline.length ? meterOnline.reduce((s, m) => s + (m.power ?? 0), 0) : null,
+        title: meters.length === 1 ? `Meter ${meters[0].meterId}` : `${meters.length} meters`,
+        serial: meters.length === 1 ? meters[0].serial : null,
+      }
+    : null;
+
+  const total = groups.reduce((s, g) => s + g.power, 0);
   return {
     groups: shown,
     loggerCount: groups.length,
     height,
-    busY: height / 2,
+    busY,
     total,
+    meter,
     maxUnit: Math.max(1, ...units.map((u) => u.power)),
-    maxGroup: Math.max(1, ...shown.map((g) => g.power)),
     unitsOnline: units.filter((u) => u.online).length,
     unitCount: units.length,
     loggersOnline: groups.filter((g) => g.online).length,
@@ -156,7 +191,7 @@ function Block({ x, y, w, h, d = D, tone = "steel", rim, rimOn, children, onClic
   );
 }
 
-const RIM = { solar: SOLAR, export: EXPORT, cyan: "#38bdf8", red: "#ef4444" };
+const RIM = { solar: SOLAR, export: EXPORT, cyan: "#38bdf8", red: "#ef4444", violet: "#a78bfa" };
 
 function Led({ cx, cy, state }) {
   const color = state === "fault" ? "#ef4444" : state === "on" ? "#22c55e" : "#475569";
@@ -245,6 +280,25 @@ function Cable({ d, power, peak, online, color }) {
           ))}
         </>
       )}
+    </g>
+  );
+}
+
+/** Data link: logger <-> inverter. Thin cyan dashes marching toward the logger. */
+function DataLink({ d, online }) {
+  return (
+    <g>
+      <path d={d} fill="none" stroke="#020617" strokeWidth={5} strokeLinejoin="round" strokeOpacity={0.8} />
+      <path
+        d={d}
+        fill="none"
+        stroke={online ? DATA : "#334155"}
+        strokeOpacity={online ? 0.9 : 0.7}
+        strokeWidth={1.6}
+        strokeLinejoin="round"
+        strokeDasharray="4 6"
+        className={online ? "pf-dash" : undefined}
+      />
     </g>
   );
 }
@@ -353,15 +407,29 @@ export default function PowerFlowTopology({ fleet }) {
   fleet.forEach((d, i) => {
     unitsById[d.id] = unitQueries[i]?.data;
   });
-  const stamp = unitQueries.map((q) => q.dataUpdatedAt).join(",");
+  const meterQueries = useQueries({
+    queries: fleet.map((d) => ({
+      queryKey: queryKeys.devices.meter(d.id, "24h"),
+      queryFn: () => fetchMeter(d.id, "24h"),
+      refetchInterval: 30000,
+    })),
+  });
+  const metersById = {};
+  fleet.forEach((d, i) => {
+    metersById[d.id] = meterQueries[i]?.data;
+  });
+  const stamp = [...unitQueries, ...meterQueries].map((q) => q.dataUpdatedAt).join(",");
 
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const model = useMemo(() => buildModel(fleet, unitsById, Date.now()), [fleet, stamp]);
+  const model = useMemo(
+    () => buildModel(fleet, unitsById, Date.now(), metersById),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [fleet, stamp]
+  );
   return <Scene model={model} onOpen={(href) => router.push(href)} />;
 }
 
 export function Scene({ model, onOpen }) {
-  const { groups, height, busY, total, maxUnit, maxGroup } = model;
+  const { groups, height, busY, total, maxUnit, meter } = model;
   const exporting = total > 0;
   const busCy = busY;
 
@@ -416,21 +484,30 @@ export function Scene({ model, onOpen }) {
 
           {/* column captions */}
           {[
-            [INV.x, "INVERTERS"],
-            [HUB.x, "DATALOGGERS"],
+            [TRUNK_X - 8, "DATALOGGERS & INVERTERS"],
             [BUS.x, "AC COLLECTION"],
+            ...(meter ? [[METER.x, "LOAD METER"]] : []),
           ].map(([cx, t]) => (
             <text key={t} x={cx} y={22} fontSize={10} fontWeight={700} letterSpacing="0.18em" fill="#64748b">
               {t}
             </text>
           ))}
 
-          {/* cables first, equipment on top */}
+          {/* data links first, then power cables, equipment on top */}
+          {groups.map((g) =>
+            g.units.map((u) => (
+              <DataLink
+                key={`d-${g.id}-${u.id}`}
+                d={`M${INV.x},${u.y} H${TRUNK_X} V${g.y} H${LOG.x}`}
+                online={u.online}
+              />
+            )),
+          )}
           {groups.map((g) =>
             g.units.map((u) => (
               <Cable
                 key={`c-${g.id}-${u.id}`}
-                d={curve(INV.x + INV.w + D, u.y - (D * DY) / 2, HUB.x, g.y)}
+                d={curve(INV.x + INV.w + D, u.y - (D * DY) / 2, BUS.x, u.busY)}
                 power={u.power}
                 peak={maxUnit}
                 online={u.online}
@@ -438,28 +515,37 @@ export function Scene({ model, onOpen }) {
               />
             )),
           )}
-          {groups.map((g) => (
+          {meter ? (
+            <>
+              <Cable
+                d={`M${BUS.x + BUS.w + 18},${busCy - 6} L${METER.x},${busCy - 6}`}
+                power={total}
+                peak={total || 1}
+                online={exporting}
+                color={EXPORT}
+              />
+              <Cable
+                d={`M${METER.x + METER.w + D},${busCy - 6} L${GRID_X - 30},${busCy - 6}`}
+                power={total}
+                peak={total || 1}
+                online={exporting}
+                color={EXPORT}
+              />
+            </>
+          ) : (
             <Cable
-              key={`h-${g.id}`}
-              d={curve(HUB.x + HUB.w + D, g.y - (D * DY) / 2, BUS.x, busCy)}
-              power={g.power}
-              peak={maxGroup}
-              online={g.online}
-              color={SOLAR}
+              d={`M${BUS.x + BUS.w + 18},${busCy - 6} L${GRID_X - 30},${busCy - 6}`}
+              power={total}
+              peak={total || 1}
+              online={exporting}
+              color={EXPORT}
             />
-          ))}
-          <Cable
-            d={`M${BUS.x + BUS.w + 18},${busCy - 6} L${GRID_X - 30},${busCy - 6}`}
-            power={total}
-            peak={total || 1}
-            online={exporting}
-            color={EXPORT}
-          />
+          )}
 
           {groups.map((g) => (
             <g key={`g-${g.id}`}>
               {g.units.length === 0 && (
-                <text x={INV.x + INV.w / 2} y={g.y + 4} textAnchor="middle" fontSize={11} fill="#475569">
+                <text x={INV.x + INV.w / 2} y={g.y + LOG.h / 2 + 22} textAnchor="middle" fontSize={11} fill="#475569">
                   No inverters reported
                 </text>
               )}
@@ -497,12 +583,12 @@ export function Scene({ model, onOpen }) {
                 );
               })}
 
-              <Antenna x={HUB.x + HUB.w - 24 + D / 2} y={g.y - HUB.h / 2 - (D * DY) / 2} online={g.online} />
+              <Antenna x={LOG.x + LOG.w - 24 + D / 2} y={g.y - LOG.h / 2 - (D * DY) / 2} online={g.online} />
               <Block
-                x={HUB.x}
+                x={LOG.x}
                 y={g.y}
-                w={HUB.w}
-                h={HUB.h}
+                w={LOG.w}
+                h={LOG.h}
                 tone={g.online ? "navy" : "dim"}
                 rim="cyan"
                 rimOn={g.online}
@@ -513,14 +599,11 @@ export function Scene({ model, onOpen }) {
                 <text x={28} y={20} fontSize={9.5} fontWeight={800} letterSpacing="0.1em" fill="#7dd3fc">
                   ORNATE DATALOGGER
                 </text>
-                <text x={12} y={41} fontSize={11.5} fontWeight={600} fill="#e2e8f0">
-                  {truncate(g.name, 25)}
+                <text x={12} y={39} fontSize={11.5} fontWeight={600} fill="#e2e8f0">
+                  {truncate(g.name, 27)}
                 </text>
-                <text x={12} y={63} fontSize={16} fontWeight={800} fill={g.power > 0 ? "#fbbf24" : "#64748b"}>
-                  {g.online ? formatPower(g.power) : "Offline"}
-                </text>
-                <text x={HUB.w - 10} y={63} textAnchor="end" fontSize={9.5} fill="#64748b">
-                  {g.units.length} inv
+                <text x={12} y={54} fontSize={9.5} fill="#7dd3fc">
+                  {g.online ? `Reading ${g.units.length} inverter${g.units.length === 1 ? "" : "s"}` : "Offline"}
                 </text>
               </Block>
             </g>
@@ -553,13 +636,43 @@ export function Scene({ model, onOpen }) {
 
           {groups.length === 0 && (
             <g>
-              <text x={(INV.x + HUB.x + HUB.w) / 2} y={busCy - 6} textAnchor="middle" fontSize={15} fontWeight={700} fill="#94a3b8">
+              <text x={(INV.x + BUS.x) / 2} y={busCy - 6} textAnchor="middle" fontSize={15} fontWeight={700} fill="#94a3b8">
                 No datalogger online right now
               </text>
-              <text x={(INV.x + HUB.x + HUB.w) / 2} y={busCy + 16} textAnchor="middle" fontSize={11.5} fill="#64748b">
+              <text x={(INV.x + BUS.x) / 2} y={busCy + 16} textAnchor="middle" fontSize={11.5} fill="#64748b">
                 Loggers appear here as soon as their inverters generate again
               </text>
             </g>
+          )}
+
+          {meter && (
+            <Block
+              x={METER.x}
+              y={busCy - 6}
+              w={METER.w}
+              h={METER.h}
+              tone={meter.online ? "violet" : "dim"}
+              rim="violet"
+              rimOn={meter.online}
+              label="Load meter"
+            >
+              <Led cx={15} cy={16} state={meter.online ? "on" : "off"} />
+              <text x={28} y={20} fontSize={9.5} fontWeight={800} letterSpacing="0.12em" fill="#c4b5fd">
+                LOAD METER
+              </text>
+              <text x={12} y={37} fontSize={10.5} fontWeight={600} fill="#e2e8f0">
+                {meter.title}
+                {meter.serial ? ` · ${truncate(String(meter.serial), 10)}` : ""}
+              </text>
+              <Lcd
+                x={10}
+                y={46}
+                w={METER.w - 20}
+                h={26}
+                text={meter.online && meter.power != null ? formatPower(meter.power) : "NO DATA"}
+                tone={meter.online ? "solar" : "off"}
+              />
+            </Block>
           )}
 
           <GridTower x={GRID_X + 16} y={busCy - 10} active={exporting} total={total} />
@@ -570,6 +683,7 @@ export function Scene({ model, onOpen }) {
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-white/5 px-5 py-2.5 text-[11px] text-[#94a3b8]">
         <LegendItem color={SOLAR} label="Inverter output (moving = power flowing)" />
         <LegendItem color={EXPORT} label="Export to grid" />
+        <LegendItem color={DATA} dashed label="Data link · datalogger reads inverter" />
         <LegendItem color="#475569" dashed label="Offline · no generation for 20 min" />
         <span className="ml-auto text-[#64748b]">Click any inverter or logger to open it</span>
       </div>
@@ -609,8 +723,9 @@ function Defs() {
     dim: { front: ["#1e293b", "#111827"], top: ["#334155", "#1e293b"], side: ["#111827", "#0b1120"] },
     navy: { front: ["#1e3a5f", "#0f2340"], top: ["#3b6a9a", "#2a5580"], side: ["#0f2340", "#081a30"] },
     emerald: { front: ["#065f46", "#064e3b"], top: ["#10b981", "#059669"], side: ["#064e3b", "#022c22"] },
+    violet: { front: ["#3b2a6b", "#2a1d52"], top: ["#7c5cd6", "#5b3fb5"], side: ["#2a1d52", "#1a1238"] },
   };
-  const glows = { solar: SOLAR, export: EXPORT, cyan: "#38bdf8", red: "#ef4444" };
+  const glows = { solar: SOLAR, export: EXPORT, cyan: "#38bdf8", red: "#ef4444", violet: "#a78bfa" };
   return (
     <defs>
       {Object.entries(faces).map(([k, f]) => (
