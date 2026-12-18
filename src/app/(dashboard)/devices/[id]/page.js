@@ -333,7 +333,7 @@ export default function DeviceDetailPage({ unitId = null, deviceId = null, embed
 
       <DeviceSummaryCard device={device} deviceId={id} unitId={unitId} />
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4 @2xl:grid-cols-2 @4xl:grid-cols-4">
         <KpiCard
           label="Active Power"
           onClick={openBreakdown("power")}
@@ -501,7 +501,7 @@ export default function DeviceDetailPage({ unitId = null, deviceId = null, embed
       {/* Separate charts per unit rather than one chart with two y-axes:
             two arbitrary scales on one plot invent a correlation the data does
             not contain. */}
-      <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
+      <div className="grid grid-cols-1 gap-5 xl:grid-cols-2 @5xl:grid-cols-2">
         <Card
           title={usesLineVoltage ? "Line voltage" : "Phase voltage"}
           subtitle="Volts — a spread between the three means grid imbalance"
@@ -584,7 +584,7 @@ export default function DeviceDetailPage({ unitId = null, deviceId = null, embed
         </Card>
       </div>
 
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-3 @3xl:grid-cols-3">
         <InstallationCard device={device} />
 
         <Card title="Device details" className="lg:col-span-1">

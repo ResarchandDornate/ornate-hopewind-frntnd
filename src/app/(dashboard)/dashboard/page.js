@@ -58,7 +58,7 @@ export default function DashboardPage() {
       />
 
       <PageBody>
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4 @2xl:grid-cols-2 @4xl:grid-cols-4">
           <KpiCard
             label="Devices Online"
             value={fleet.length ? `${onlineCount}/${fleet.length}` : "—"}
@@ -125,7 +125,7 @@ export default function DashboardPage() {
           )}
         </Card>
 
-        <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-3 @3xl:grid-cols-3">
           <Card
             title="Energy production"
             subtitle={

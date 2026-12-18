@@ -119,7 +119,7 @@ export default function AnalyticsPage() {
             detail — for the picked device. */}
         {focusId && <DeviceDetailPage key={focusId} deviceId={focusId} embedded />}
 
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3 @2xl:grid-cols-3">
           <KpiCard
             label="Lifetime Energy"
             value={summary ? formatEnergy(summary.total_energy_kwh) : "—"}
