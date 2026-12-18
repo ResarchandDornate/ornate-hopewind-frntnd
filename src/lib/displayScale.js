@@ -22,16 +22,28 @@ const TV_SCALE = 0.67;
 
 // Shared by the pre-paint script and React, so it lives as source text
 // (a function's toString() would not survive minification).
+// Auto steps the whole UI down as the screen widens, so a big monitor or TV
+// gets a compact, denser layout instead of the laptop layout blown up.
+// innerWidth is the viewport and is NOT affected by CSS zoom, so re-running
+// this on resize can never feed back on itself.
+const AUTO_STEPS = [
+  [1920, 0.8],
+  [1680, 0.85],
+  [1440, 0.9],
+];
+
 const APPLY_SRC = `function applyScale(pref){var tv=new RegExp(${JSON.stringify(
   TV_UA
-)},"i").test(navigator.userAgent);var z=(pref==="auto"||!pref)?(tv?${TV_SCALE}:1):(parseFloat(pref)||1);var e=document.documentElement;e.style.zoom=z===1?"":String(z);e.style.setProperty("--app-zoom",String(z));return z;}`;
+)},"i").test(navigator.userAgent);var z;if(pref==="auto"||!pref){if(tv){z=${TV_SCALE};}else{z=1;var w=window.innerWidth,s=${JSON.stringify(
+  AUTO_STEPS
+)};for(var i=0;i<s.length;i++){if(w>=s[i][0]){z=s[i][1];break;}}}}else{z=parseFloat(pref)||1;}var e=document.documentElement;e.style.zoom=z===1?"":String(z);e.style.setProperty("--app-zoom",String(z));return z;}`;
 
 // Blocking <head> script: reads ?scale=80 (or 0.8 / auto) from the URL and
 // remembers it — the easy way to set it on a TV with only a remote — then
 // applies the stored preference before first paint.
 export const SCALE_INIT_SCRIPT = `(function(){try{${APPLY_SRC};var k=${JSON.stringify(
   SCALE_STORAGE_KEY
-)};var v=${JSON.stringify(VALID)};var q=new URLSearchParams(location.search).get("scale");if(q){if(q!=="auto"){var n=parseFloat(q);if(n>2)n=n/100;q=String(Math.round(n*100)/100);}if(v.indexOf(q)>=0)localStorage.setItem(k,q);}var p=localStorage.getItem(k);if(v.indexOf(p)<0)p="auto";applyScale(p);}catch(e){}})();`;
+)};var v=${JSON.stringify(VALID)};var q=new URLSearchParams(location.search).get("scale");if(q){if(q!=="auto"){var n=parseFloat(q);if(n>2)n=n/100;q=String(Math.round(n*100)/100);}if(v.indexOf(q)>=0)localStorage.setItem(k,q);}var p=localStorage.getItem(k);if(v.indexOf(p)<0)p="auto";applyScale(p);var t;window.addEventListener("resize",function(){clearTimeout(t);t=setTimeout(function(){var c=localStorage.getItem(k);if(v.indexOf(c)<0||c==="auto")applyScale("auto");},150);});}catch(e){}})();`;
 
 export function getScalePreference() {
   try {

@@ -131,8 +131,9 @@ export default function SettingsPage() {
             <div className="min-w-0">
               <p className="text-sm font-medium text-slate-700">Display size</p>
               <p className="mt-0.5 text-xs text-slate-500">
-                For TVs and wall screens. Auto shrinks the layout on smart-TV
-                browsers; pick 80% or 67% if everything still looks too big.
+                Auto makes the UI more compact as the screen gets bigger
+                (90% from 1440px, 85% from 1680px, 80% from 1920px, 67% on
+                smart-TV browsers). Pick a fixed size to override it.
                 Tip: open the portal with <span className="readout">?scale=80</span> to set it from a TV remote.
               </p>
             </div>
