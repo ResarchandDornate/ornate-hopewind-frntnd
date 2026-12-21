@@ -39,6 +39,7 @@ import {
   uploadFirmwareRelease,
 } from "@/lib/devicesApi";
 import { baseName, inspectFile, isFirmwareFile, KIND_LABEL } from "@/lib/espImage";
+import { computeStatus } from "@/lib/deviceStatus";
 import { formatDateTime } from "@/lib/format";
 import { queryKeys } from "@/lib/queryKeys";
 import { showApiError, showSuccess } from "@/lib/toast";
@@ -93,6 +94,37 @@ function Bar({ value, tone = "bg-blue-500" }) {
     <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
       <div className={`h-full rounded-full ${tone} transition-[width] duration-500`} style={{ width: `${Math.min(100, Math.max(0, value))}%` }} />
     </div>
+  );
+}
+
+// Online = the gateway's own status topic / MQTT Last Will when it reports
+// one; otherwise whether telemetry arrived recently.
+function linkOf(d) {
+  if (d.link_state) return { online: d.link_state === "online", since: d.link_state_since };
+  return { online: computeStatus(d) === "live", since: d.last_heard_at };
+}
+
+function ago(ts) {
+  if (!ts) return "";
+  const s = Math.max(0, (Date.now() - new Date(ts).getTime()) / 1000);
+  if (s < 60) return "just now";
+  if (s < 3600) return `${Math.round(s / 60)} min`;
+  if (s < 86400) return `${Math.round(s / 3600)} h`;
+  return `${Math.round(s / 86400)} d`;
+}
+
+function LinkBadge({ device }) {
+  const { online, since } = linkOf(device);
+  return (
+    <span
+      title={since ? `${online ? "Online" : "Offline"} since ${formatDateTime(since)}` : undefined}
+      className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold ring-1 ${
+        online ? "bg-emerald-50 text-emerald-700 ring-emerald-200" : "bg-red-50 text-red-600 ring-red-200"
+      }`}
+    >
+      <span className={`h-1.5 w-1.5 rounded-full ${online ? "bg-emerald-500" : "bg-red-500"}`} />
+      {online ? "Online" : `Offline${since ? ` · ${ago(since)}` : ""}`}
+    </span>
   );
 }
 
@@ -447,7 +479,7 @@ function NewCampaign({ releases, releaseId, setReleaseId, busyDeviceIds, onCreat
   const q = search.trim().toLowerCase();
   const visible = devices.filter(
     (d) =>
-      (!onlineOnly || d.link_state === "online") &&
+      (!onlineOnly || linkOf(d).online) &&
       (!q || [d.name, d.serial_number, d.city].some((v) => (v || "").toLowerCase().includes(q)))
   );
   const visibleEligible = visible.filter((d) => !busyDeviceIds.has(d.id));
@@ -573,6 +605,10 @@ function NewCampaign({ releases, releaseId, setReleaseId, busyDeviceIds, onCreat
                 Online only
               </button>
               <span className="text-xs tabular-nums text-slate-500">
+                <span className="text-emerald-600">{devices.filter((d) => linkOf(d).online).length} online</span>
+                {" · "}
+                <span className="text-red-600">{devices.filter((d) => !linkOf(d).online).length} offline</span>
+                {" · "}
                 {targets.length} of {eligible.length} selected
               </span>
             </div>
@@ -601,10 +637,6 @@ function NewCampaign({ releases, releaseId, setReleaseId, busyDeviceIds, onCreat
                       checked={checked}
                       onChange={() => toggle(d.id)}
                     />
-                    <span
-                      className={`h-2 w-2 shrink-0 rounded-full ${d.link_state === "online" ? "bg-emerald-500" : "bg-slate-300"}`}
-                      title={d.link_state || "unknown"}
-                    />
                     <span className="min-w-0 flex-1">
                       <span className="block truncate font-medium text-slate-900">{d.name && d.name !== "Unnamed" ? d.name : d.serial_number}</span>
                       <span className="block truncate text-[11px] text-slate-500">{d.serial_number}</span>
@@ -612,6 +644,7 @@ function NewCampaign({ releases, releaseId, setReleaseId, busyDeviceIds, onCreat
                     <span className={`text-[11px] tabular-nums ${same ? "text-emerald-600" : "text-slate-500"}`}>
                       {busy ? "updating" : current}
                     </span>
+                    <LinkBadge device={d} />
                   </label>
                 </li>
               );
@@ -631,9 +664,9 @@ function NewCampaign({ releases, releaseId, setReleaseId, busyDeviceIds, onCreat
             <>
               <span className="text-xs font-medium text-amber-700">
                 Flash {release?.version} to {targets.length} logger{targets.length === 1 ? "" : "s"}? They reboot when done.
-                {targets.some((d) => d.link_state !== "online") && (
+                {targets.some((d) => !linkOf(d).online) && (
                   <span className="ml-1 text-red-600">
-                    {targets.filter((d) => d.link_state !== "online").length} of them offline — they won&apos;t receive it.
+                    {targets.filter((d) => !linkOf(d).online).length} of them offline — they won&apos;t receive it.
                   </span>
                 )}
               </span>
@@ -799,7 +832,10 @@ function FragmentRow({ j, open, onToggle, campaignId }) {
       <tr className="cursor-pointer border-b border-(--border-solid) hover:bg-slate-50" onClick={onToggle}>
         <td className="py-2.5 pr-4">
           <div className="font-medium text-slate-900">{j.device_name && j.device_name !== "Unnamed" ? j.device_name : j.serial_number}</div>
-          <div className="text-[11px] text-slate-500">{j.serial_number}</div>
+          <div className="mt-0.5 flex items-center gap-2 text-[11px] text-slate-500">
+            {j.serial_number}
+            <LinkBadge device={j} />
+          </div>
         </td>
         <td className="py-2.5 pr-4">
           <StateChip state={j.state} />
