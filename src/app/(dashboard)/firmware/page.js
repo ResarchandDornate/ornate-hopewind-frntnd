@@ -631,6 +631,11 @@ function NewCampaign({ releases, releaseId, setReleaseId, busyDeviceIds, onCreat
             <>
               <span className="text-xs font-medium text-amber-700">
                 Flash {release?.version} to {targets.length} logger{targets.length === 1 ? "" : "s"}? They reboot when done.
+                {targets.some((d) => d.link_state !== "online") && (
+                  <span className="ml-1 text-red-600">
+                    {targets.filter((d) => d.link_state !== "online").length} of them offline — they won&apos;t receive it.
+                  </span>
+                )}
               </span>
               <button type="button" className={btnGhost} onClick={() => setConfirming(false)}>
                 Back
