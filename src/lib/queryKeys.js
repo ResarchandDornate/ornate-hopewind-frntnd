@@ -2,6 +2,13 @@
 // invalidation possible - a page can invalidate `devices.all` without knowing
 // which components happen to be subscribed to it.
 export const queryKeys = {
+  ota: {
+    all: ["ota"],
+    releases: ["ota", "releases"],
+    campaigns: ["ota", "campaigns"],
+    campaign: (id) => ["ota", "campaign", String(id)],
+    events: (cid, jid) => ["ota", "events", String(cid), String(jid)],
+  },
   overview: ["overview"],
   generation: (range, deviceId, inverterId, detail) => [
     "generation",

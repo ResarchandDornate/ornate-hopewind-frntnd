@@ -1,4 +1,4 @@
-import { getData, getList, patchData, postData } from "./api";
+import { getData, getList, patchData, postData, postForm } from "./api";
 
 // One module holding every backend path the app uses. Pages call these instead
 // of writing URLs inline, so an endpoint rename is a one-line change here.
@@ -118,3 +118,15 @@ export const fetchDbHealth = () => getData("/devices/health/db/");
 export const fetchMe = () => getData("/auth/me/");
 
 export const fetchManufacturers = () => getList("/devices/manufacturers/");
+
+// ---- Firmware OTA (staff only) ----
+export const fetchFirmwareReleases = () => getData("/devices/ota/releases/");
+export const uploadFirmwareRelease = (formData, onUploadProgress) =>
+  postForm("/devices/ota/releases/", formData, { onUploadProgress });
+export const fetchOtaCampaigns = () => getData("/devices/ota/campaigns/");
+export const fetchOtaCampaign = (id) => getData(`/devices/ota/campaigns/${id}/`);
+export const createOtaCampaign = (body) => postData("/devices/ota/campaigns/", body);
+export const otaCampaignAction = (id, action) =>
+  postData(`/devices/ota/campaigns/${id}/${action}/`, {});
+export const fetchOtaJobEvents = (campaignId, jobId) =>
+  getData(`/devices/ota/campaigns/${campaignId}/jobs/${jobId}/events/`);

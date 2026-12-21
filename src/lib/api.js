@@ -180,6 +180,22 @@ export const postData = async (endpoint, data) => {
   }
 };
 
+// Multipart upload (files). The instance default is JSON, and axios would
+// otherwise serialise a FormData body to JSON — so set the type explicitly and
+// let axios add the boundary.
+export const postForm = async (endpoint, formData, config = {}) => {
+  try {
+    const response = await axiosInstance.post(normalize(endpoint), formData, {
+      timeout: 120000,
+      ...config,
+      headers: { "Content-Type": "multipart/form-data", ...(config.headers || {}) },
+    });
+    return enforceSuccessFlag(response.data);
+  } catch (error) {
+    throw buildErrorFromResponse(error);
+  }
+};
+
 export const patchData = async (endpoint, data) => {
   try {
     const response = await axiosInstance.patch(normalize(endpoint), data);

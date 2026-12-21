@@ -8,12 +8,17 @@ import {
   ChevronsLeft,
   ChevronsRight,
   Cpu,
+  HardDriveUpload,
   LayoutDashboard,
   LogOut,
   Settings,
 } from "lucide-react";
 
+import { useQuery } from "@tanstack/react-query";
+
 import { clearSession } from "@/lib/auth";
+import { fetchMe } from "@/lib/devicesApi";
+import { queryKeys } from "@/lib/queryKeys";
 import { showSuccess } from "@/lib/toast";
 
 const NAV = [
@@ -25,6 +30,7 @@ const NAV = [
     children: [{ href: "/analytics", label: "Analytics", icon: BarChart3 }],
   },
   { href: "/faults", label: "Faults", icon: AlertTriangle },
+  { href: "/firmware", label: "Firmware", icon: HardDriveUpload, staffOnly: true },
   { href: "/settings", label: "Settings", icon: Settings },
 ];
 
@@ -33,6 +39,9 @@ const NAV = [
 export default function Sidebar({ onNavigate, collapsed = false, onToggle, toggleLabel }) {
   const pathname = usePathname();
   const router = useRouter();
+  const meQuery = useQuery({ queryKey: queryKeys.me, queryFn: fetchMe, staleTime: 300000 });
+  const isStaff = Boolean(meQuery.data?.data?.is_staff);
+  const nav = NAV.filter((item) => !item.staffOnly || isStaff);
 
   const handleLogout = () => {
     clearSession();
@@ -77,7 +86,7 @@ export default function Sidebar({ onNavigate, collapsed = false, onToggle, toggl
       <nav className="scrollbar-thin flex-1 overflow-y-auto px-3 py-4">
         {!collapsed && <p className="hud-label mb-2 px-3">Workspace</p>}
         <ul className="space-y-1">
-          {NAV.map((item) => {
+          {nav.map((item) => {
             const Icon = item.icon;
             // Exact match for the dashboard root, prefix match elsewhere so a
             // device detail page keeps "Devices" highlighted.
