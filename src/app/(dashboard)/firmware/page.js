@@ -99,9 +99,19 @@ function Bar({ value, tone = "bg-blue-500" }) {
 
 // Online = the gateway's own status topic / MQTT Last Will when it reports
 // one; otherwise whether telemetry arrived recently.
+// Data that arrived AFTER an "offline" Last Will beats it: a reconnect can
+// race the broker firing the old session's will, leaving a stale "offline".
+const FRESH_MS = 20 * 60 * 1000;
 function linkOf(d) {
-  if (d.link_state) return { online: d.link_state === "online", since: d.link_state_since };
-  return { online: computeStatus(d) === "live", since: d.last_heard_at };
+  const heard = d.last_heard_at ? new Date(d.last_heard_at).getTime() : 0;
+  const fresh = heard && Date.now() - heard < FRESH_MS;
+  if (d.link_state === "online") return { online: true, since: d.link_state_since };
+  if (d.link_state === "offline") {
+    const since = d.link_state_since ? new Date(d.link_state_since).getTime() : 0;
+    if (fresh && heard > since) return { online: true, since: d.last_heard_at };
+    return { online: false, since: d.link_state_since };
+  }
+  return { online: computeStatus(d) === "live" || Boolean(fresh), since: d.last_heard_at };
 }
 
 function ago(ts) {
