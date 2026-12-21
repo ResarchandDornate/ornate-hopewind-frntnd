@@ -199,26 +199,20 @@ function UploadRelease({ onUploaded }) {
           setDrag(false);
           addFiles(e.dataTransfer.files);
         }}
-        className={`flex flex-col items-center justify-center gap-3 rounded-xl border-2 border-dashed px-6 py-8 text-center transition ${
+        className={`flex flex-wrap items-center gap-3 rounded-lg border border-dashed px-3 py-2 transition ${
           drag ? "border-blue-500 bg-blue-50/60" : "border-(--border-solid) hover:border-blue-300"
         }`}
       >
-        <span className="flex h-12 w-12 items-center justify-center rounded-full bg-blue-50 text-blue-600">
-          <UploadCloud size={22} />
-        </span>
-        <div>
-          <p className="text-sm font-semibold text-slate-900">Drop ESP32-S3 firmware files here</p>
-          <p className="mt-1 text-xs text-slate-500">
-            The app <code>.bin</code> is required. Bootloader, partition table, <code>ota_data_initial.bin</code>,{" "}
-            <code>project_description.json</code>, a signature, or a <code>.zip</code> of the build folder are welcome too.
-          </p>
-        </div>
-        <div className="flex flex-wrap justify-center gap-2">
-          <button type="button" className={btnPrimary} onClick={() => filesRef.current?.click()}>
-            <FileUp size={14} /> Choose files
+        <UploadCloud size={16} className="shrink-0 text-blue-600" />
+        <p className="min-w-0 flex-1 text-xs text-slate-500" title="App .bin required. Bootloader, partition table, ota_data_initial.bin, project_description.json, signature or a .zip of the build folder are also accepted.">
+          <span className="font-semibold text-slate-900">Drop ESP32-S3 firmware files</span> — app <code>.bin</code> required; build folder or <code>.zip</code> also accepted
+        </p>
+        <div className="flex gap-2">
+          <button type="button" className={`${btnPrimary} py-1.5`} onClick={() => filesRef.current?.click()}>
+            <FileUp size={13} /> Choose files
           </button>
-          <button type="button" className={btnGhost} onClick={() => folderRef.current?.click()}>
-            <FolderOpen size={14} /> Choose build folder
+          <button type="button" className={`${btnGhost} py-1.5`} onClick={() => folderRef.current?.click()}>
+            <FolderOpen size={13} /> Build folder
           </button>
         </div>
         <input
