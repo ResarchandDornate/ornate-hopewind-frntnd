@@ -113,7 +113,7 @@ const btnDanger = `${btn} bg-red-600 text-white hover:bg-red-500`;
 
 const EXPECTED_CHIP = "esp32s3";
 
-function UploadRelease({ onUploaded }) {
+function UploadRelease({ onUploaded, children }) {
   const qc = useQueryClient();
   const filesRef = useRef(null);
   const folderRef = useRef(null);
@@ -187,34 +187,41 @@ function UploadRelease({ onUploaded }) {
   });
 
   return (
-    <div className="space-y-4">
-      <div
-        onDragOver={(e) => {
-          e.preventDefault();
-          setDrag(true);
-        }}
-        onDragLeave={() => setDrag(false)}
-        onDrop={(e) => {
-          e.preventDefault();
-          setDrag(false);
-          addFiles(e.dataTransfer.files);
-        }}
-        className={`flex flex-wrap items-center gap-3 rounded-lg border border-dashed px-3 py-2 transition ${
-          drag ? "border-blue-500 bg-blue-50/60" : "border-(--border-solid) hover:border-blue-300"
-        }`}
+    <div
+      className="relative"
+      onDragOver={(e) => {
+        e.preventDefault();
+        setDrag(true);
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget)) setDrag(false);
+      }}
+      onDrop={(e) => {
+        e.preventDefault();
+        setDrag(false);
+        addFiles(e.dataTransfer.files);
+      }}
+    >
+      <Card
+        title="Firmware releases"
+        subtitle="ESP32-S3 builds. Only the app image goes over the air — drop files anywhere on this card"
+        actions={
+          <div className="flex gap-2">
+            <button type="button" className={`${btnPrimary} py-1.5`} onClick={() => filesRef.current?.click()}>
+              <UploadCloud size={13} /> Upload firmware
+            </button>
+            <button
+              type="button"
+              className={`${btnGhost} py-1.5`}
+              title="Pick the ESP-IDF build folder — only firmware files are taken from it"
+              onClick={() => folderRef.current?.click()}
+            >
+              <FolderOpen size={13} /> Build folder
+            </button>
+          </div>
+        }
       >
-        <UploadCloud size={16} className="shrink-0 text-blue-600" />
-        <p className="min-w-0 flex-1 text-xs text-slate-500" title="App .bin required. Bootloader, partition table, ota_data_initial.bin, project_description.json, signature or a .zip of the build folder are also accepted.">
-          <span className="font-semibold text-slate-900">Drop ESP32-S3 firmware files</span> — app <code>.bin</code> required; build folder or <code>.zip</code> also accepted
-        </p>
-        <div className="flex gap-2">
-          <button type="button" className={`${btnPrimary} py-1.5`} onClick={() => filesRef.current?.click()}>
-            <FileUp size={13} /> Choose files
-          </button>
-          <button type="button" className={`${btnGhost} py-1.5`} onClick={() => folderRef.current?.click()}>
-            <FolderOpen size={13} /> Build folder
-          </button>
-        </div>
+        <div className="space-y-4">
         <input
           ref={filesRef}
           type="file"
@@ -233,7 +240,6 @@ function UploadRelease({ onUploaded }) {
           className="hidden"
           onChange={(e) => addFiles(e.target.files)}
         />
-      </div>
 
       {items.length > 0 && (
         <div className="rounded-lg border border-(--border-solid)">
@@ -303,11 +309,21 @@ function UploadRelease({ onUploaded }) {
           </button>
           <details className="@3xl:col-span-5">
             <summary className="cursor-pointer text-xs text-slate-500">
-              Signature text (optional — or drop the .sig file above)
+              Signature text (optional — or add the .sig file)
             </summary>
             <textarea className={`${inputCls} mt-2 font-mono text-xs`} rows={2} value={signature} onChange={(e) => setSignature(e.target.value)} />
           </details>
         </form>
+      )}
+          {children}
+        </div>
+      </Card>
+      {drag && (
+        <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center rounded-xl border-2 border-dashed border-blue-500 bg-blue-500/10 backdrop-blur-[1px]">
+          <span className="flex items-center gap-2 rounded-lg bg-(--surface-solid) px-3 py-2 text-sm font-semibold text-blue-600 shadow">
+            <UploadCloud size={16} /> Drop to add firmware files
+          </span>
+        </div>
       )}
     </div>
   );
@@ -326,7 +342,7 @@ function ReleasesTable({ releases, onUse }) {
     }
   };
   if (!releases.length)
-    return <EmptyState icon={FileUp} title="No firmware uploaded yet" hint="Drop the build files above." className="h-32" />;
+    return <EmptyState icon={FileUp} title="No firmware uploaded yet" hint="Click Upload firmware, or drop the build files on this card." className="h-24" />;
   return (
     <div className="scroll-thin overflow-x-auto">
       <table className="w-full text-left text-sm">
@@ -859,29 +875,26 @@ export default function FirmwarePage() {
           </Card>
         ) : (
           <>
-            <Card title="Firmware releases" subtitle="Upload an ESP32-S3 build — only the app image goes over the air; the other files are kept with the release">
-              <div className="space-y-5">
-                <UploadRelease
-                  onUploaded={(id) => {
+            <UploadRelease
+              onUploaded={(id) => {
+                setReleaseId(String(id));
+                setTimeout(() => newRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 300);
+              }}
+            >
+              {releasesQuery.isLoading ? (
+                <LoadingBlock className="h-24" />
+              ) : releasesQuery.isError ? (
+                <ErrorState error={releasesQuery.error} onRetry={releasesQuery.refetch} className="h-24" />
+              ) : (
+                <ReleasesTable
+                  releases={releases}
+                  onUse={(id) => {
                     setReleaseId(String(id));
-                    setTimeout(() => newRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 300);
+                    newRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
                   }}
                 />
-                {releasesQuery.isLoading ? (
-                  <LoadingBlock className="h-24" />
-                ) : releasesQuery.isError ? (
-                  <ErrorState error={releasesQuery.error} onRetry={releasesQuery.refetch} className="h-24" />
-                ) : (
-                  <ReleasesTable
-                    releases={releases}
-                    onUse={(id) => {
-                      setReleaseId(String(id));
-                      newRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-                    }}
-                  />
-                )}
-              </div>
-            </Card>
+              )}
+            </UploadRelease>
 
             <div ref={newRef}>
               <Card title="Start an update" subtitle="Pick the firmware, tick the loggers (or Select all), then start. Each logger downloads chunk by chunk and confirms every one.">
@@ -922,7 +935,7 @@ export default function FirmwarePage() {
               ) : campaignId ? (
                 <CampaignDetail id={campaignId} />
               ) : (
-                <EmptyState icon={UploadCloud} title="No updates yet" hint="Start one above." className="h-32" />
+                <EmptyState icon={UploadCloud} title="No updates yet" hint="Start one above." className="h-24" />
               )}
             </Card>
           </>
