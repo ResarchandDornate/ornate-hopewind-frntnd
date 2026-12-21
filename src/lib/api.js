@@ -196,6 +196,25 @@ export const postForm = async (endpoint, formData, config = {}) => {
   }
 };
 
+// Authenticated file download: fetch as a blob and hand it to the browser.
+export const downloadFile = async (endpoint, fallbackName = "download.bin") => {
+  try {
+    const response = await axiosInstance.get(normalize(endpoint), { responseType: "blob", timeout: 120000 });
+    const cd = response.headers?.["content-disposition"] || "";
+    const name = /filename="?([^"]+)"?/.exec(cd)?.[1] || fallbackName;
+    const url = URL.createObjectURL(response.data);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  } catch (error) {
+    throw buildErrorFromResponse(error);
+  }
+};
+
 export const patchData = async (endpoint, data) => {
   try {
     const response = await axiosInstance.patch(normalize(endpoint), data);

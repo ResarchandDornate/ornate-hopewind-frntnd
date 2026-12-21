@@ -5,7 +5,10 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   CheckCircle2,
   CircleSlash,
+  Download,
+  FileText,
   FileUp,
+  FolderOpen,
   Loader2,
   Pause,
   Play,
@@ -14,6 +17,7 @@ import {
   Square,
   Undo2,
   UploadCloud,
+  X,
   XCircle,
 } from "lucide-react";
 
@@ -23,6 +27,8 @@ import { Card, EmptyState, ErrorState, LoadingBlock, PageBody, SegmentedControl 
 import { useDevices } from "@/hooks/useDevices";
 import {
   createOtaCampaign,
+  downloadFirmware,
+  downloadFirmwareAsset,
   fetchFirmwareReleases,
   fetchMe,
   fetchOtaCampaign,
@@ -31,6 +37,7 @@ import {
   otaCampaignAction,
   uploadFirmwareRelease,
 } from "@/lib/devicesApi";
+import { baseName, inspectFile, isFirmwareFile, KIND_LABEL } from "@/lib/espImage";
 import { formatDateTime } from "@/lib/format";
 import { queryKeys } from "@/lib/queryKeys";
 import { showApiError, showSuccess } from "@/lib/toast";
@@ -103,20 +110,63 @@ const btnDanger = `${btn} bg-red-600 text-white hover:bg-red-500`;
 // Releases
 // ---------------------------------------------------------------------------
 
+const EXPECTED_CHIP = "esp32s3";
+
 function UploadRelease() {
   const qc = useQueryClient();
-  const fileRef = useRef(null);
-  const [file, setFile] = useState(null);
+  const filesRef = useRef(null);
+  const folderRef = useRef(null);
+  const [items, setItems] = useState([]); // { file, path, info }
+  const [drag, setDrag] = useState(false);
   const [version, setVersion] = useState("");
   const [hw, setHw] = useState("V1");
   const [notes, setNotes] = useState("");
   const [signature, setSignature] = useState("");
   const [pct, setPct] = useState(0);
 
+  const addFiles = async (list) => {
+    const incoming = Array.from(list)
+      .map((file) => ({ file, path: file.webkitRelativePath || file.relativePath || file.name }))
+      .filter(({ path }) => isFirmwareFile(path));
+    const inspected = await Promise.all(incoming.map(async (x) => ({ ...x, info: await inspectFile(x.file, x.path) })));
+    setItems((prev) => {
+      const seen = new Set(prev.map((x) => x.path));
+      return [...prev, ...inspected.filter((x) => !seen.has(x.path))];
+    });
+  };
+
+  const apps = items.filter((x) => x.info.kind === "app");
+  const hasZip = items.some((x) => x.info.kind === "zip");
+  const app = apps[0]?.info;
+  const wrongChip = apps.some((x) => x.info.chip && x.info.chip !== EXPECTED_CHIP);
+  const problem =
+    !items.length
+      ? null
+      : wrongChip
+        ? `App image is built for ${apps.find((x) => x.info.chip !== EXPECTED_CHIP).info.chip}, loggers are ESP32-S3`
+        : apps.length > 1
+          ? "More than one app image — keep only one build"
+          : !apps.length && !hasZip
+            ? "No app image found — add build/<project>.bin"
+            : null;
+
+  const reset = () => {
+    setItems([]);
+    setVersion("");
+    setNotes("");
+    setSignature("");
+    setPct(0);
+    if (filesRef.current) filesRef.current.value = "";
+    if (folderRef.current) folderRef.current.value = "";
+  };
+
   const upload = useMutation({
     mutationFn: () => {
       const fd = new FormData();
-      fd.append("file", file);
+      items.forEach(({ file, path }) => {
+        fd.append("files", file, baseName(path));
+        fd.append("paths", path);
+      });
       if (version.trim()) fd.append("version", version.trim());
       fd.append("hardware_revision", hw.trim() || "V1");
       if (notes.trim()) fd.append("notes", notes.trim());
@@ -124,13 +174,8 @@ function UploadRelease() {
       return uploadFirmwareRelease(fd, (e) => e.total && setPct(Math.round((100 * e.loaded) / e.total)));
     },
     onSuccess: (r) => {
-      showSuccess(`Release ${r.version} uploaded`);
-      setFile(null);
-      setVersion("");
-      setNotes("");
-      setSignature("");
-      setPct(0);
-      if (fileRef.current) fileRef.current.value = "";
+      showSuccess(`Release ${r.version} uploaded (${1 + (r.assets?.length ?? 0)} files)`);
+      reset();
       qc.invalidateQueries({ queryKey: queryKeys.ota.releases });
     },
     onError: (e) => {
@@ -140,64 +185,160 @@ function UploadRelease() {
   });
 
   return (
-    <form
-      className="grid gap-3 @3xl:grid-cols-[1.4fr_0.6fr_0.5fr_1fr_auto] @3xl:items-end"
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (file) upload.mutate();
-      }}
-    >
-      <label className="block">
-        <span className="hud-label mb-1 block">Application .bin</span>
+    <div className="space-y-4">
+      <div
+        onDragOver={(e) => {
+          e.preventDefault();
+          setDrag(true);
+        }}
+        onDragLeave={() => setDrag(false)}
+        onDrop={(e) => {
+          e.preventDefault();
+          setDrag(false);
+          addFiles(e.dataTransfer.files);
+        }}
+        className={`flex flex-col items-center justify-center gap-3 rounded-xl border-2 border-dashed px-6 py-8 text-center transition ${
+          drag ? "border-blue-500 bg-blue-50/60" : "border-(--border-solid) hover:border-blue-300"
+        }`}
+      >
+        <span className="flex h-12 w-12 items-center justify-center rounded-full bg-blue-50 text-blue-600">
+          <UploadCloud size={22} />
+        </span>
+        <div>
+          <p className="text-sm font-semibold text-slate-900">Drop ESP32-S3 firmware files here</p>
+          <p className="mt-1 text-xs text-slate-500">
+            The app <code>.bin</code> is required. Bootloader, partition table, <code>ota_data_initial.bin</code>,{" "}
+            <code>project_description.json</code>, a signature, or a <code>.zip</code> of the build folder are welcome too.
+          </p>
+        </div>
+        <div className="flex flex-wrap justify-center gap-2">
+          <button type="button" className={btnPrimary} onClick={() => filesRef.current?.click()}>
+            <FileUp size={14} /> Choose files
+          </button>
+          <button type="button" className={btnGhost} onClick={() => folderRef.current?.click()}>
+            <FolderOpen size={14} /> Choose build folder
+          </button>
+        </div>
         <input
-          ref={fileRef}
+          ref={filesRef}
           type="file"
-          accept=".bin,application/octet-stream"
-          onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-          className={`${inputCls} file:mr-3 file:rounded-md file:border-0 file:bg-blue-50 file:px-2.5 file:py-1 file:text-xs file:font-semibold file:text-blue-700`}
+          multiple
+          accept=".bin,.zip,.json,.sig,application/octet-stream,application/zip"
+          className="hidden"
+          onChange={(e) => addFiles(e.target.files)}
         />
-      </label>
-      <label className="block">
-        <span className="hud-label mb-1 block">Version</span>
-        <input className={inputCls} placeholder="from BIN" value={version} onChange={(e) => setVersion(e.target.value)} />
-      </label>
-      <label className="block">
-        <span className="hud-label mb-1 block">HW rev</span>
-        <input className={inputCls} value={hw} onChange={(e) => setHw(e.target.value)} />
-      </label>
-      <label className="block">
-        <span className="hud-label mb-1 block">Notes</span>
-        <input className={inputCls} placeholder="What changed" value={notes} onChange={(e) => setNotes(e.target.value)} />
-      </label>
-      <button type="submit" className={btnPrimary} disabled={!file || upload.isPending}>
-        {upload.isPending ? <Loader2 size={14} className="animate-spin" /> : <UploadCloud size={14} />}
-        {upload.isPending ? `${pct}%` : "Upload"}
-      </button>
-      <details className="@3xl:col-span-5">
-        <summary className="cursor-pointer text-xs text-slate-500">Signature (optional, from the release-signing step)</summary>
-        <textarea
-          className={`${inputCls} mt-2 font-mono text-xs`}
-          rows={2}
-          value={signature}
-          onChange={(e) => setSignature(e.target.value)}
+        <input
+          ref={folderRef}
+          type="file"
+          // eslint-disable-next-line react/no-unknown-property
+          webkitdirectory=""
+          directory=""
+          multiple
+          className="hidden"
+          onChange={(e) => addFiles(e.target.files)}
         />
-      </details>
-    </form>
+      </div>
+
+      {items.length > 0 && (
+        <div className="rounded-lg border border-(--border-solid)">
+          <ul className="divide-y divide-(--border-solid)">
+            {items.map((x) => {
+              const isApp = x.info.kind === "app";
+              const chipBad = x.info.chip && x.info.chip !== EXPECTED_CHIP && ["app", "bootloader", "merged_image"].includes(x.info.kind);
+              return (
+                <li key={x.path} className="flex items-center gap-3 px-3 py-2 text-sm">
+                  <FileText size={16} className={isApp ? "text-blue-600" : "text-slate-400"} />
+                  <span className="min-w-0 flex-1">
+                    <span className={`block truncate ${isApp ? "font-semibold text-slate-900" : "text-slate-700"}`}>{x.path}</span>
+                    <span className={`block text-[11px] ${chipBad ? "font-semibold text-red-600" : isApp ? "text-blue-600" : "text-slate-500"}`}>
+                      {KIND_LABEL[x.info.kind]}
+                      {x.info.chip && ` · ${x.info.chip}`}
+                      {x.info.version && ` · v${x.info.version.replace(/^v/i, "")}`}
+                      {x.info.project && ` · ${x.info.project}`}
+                    </span>
+                  </span>
+                  <span className="text-[11px] tabular-nums text-slate-500">{fmtBytes(x.file.size)}</span>
+                  <button
+                    type="button"
+                    aria-label={`Remove ${x.path}`}
+                    className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                    onClick={() => setItems((prev) => prev.filter((y) => y.path !== x.path))}
+                  >
+                    <X size={14} />
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+          {problem && (
+            <p className="flex items-center gap-1.5 border-t border-(--border-solid) px-3 py-2 text-xs font-medium text-red-600">
+              <ShieldAlert size={13} /> {problem}
+            </p>
+          )}
+        </div>
+      )}
+
+      {items.length > 0 && (
+        <form
+          className="grid gap-3 @3xl:grid-cols-[0.6fr_0.5fr_1.4fr_auto_auto] @3xl:items-end"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!problem) upload.mutate();
+          }}
+        >
+          <label className="block">
+            <span className="hud-label mb-1 block">Version</span>
+            <input className={inputCls} placeholder={app?.version || "from BIN"} value={version} onChange={(e) => setVersion(e.target.value)} />
+          </label>
+          <label className="block">
+            <span className="hud-label mb-1 block">HW rev</span>
+            <input className={inputCls} value={hw} onChange={(e) => setHw(e.target.value)} />
+          </label>
+          <label className="block">
+            <span className="hud-label mb-1 block">Notes</span>
+            <input className={inputCls} placeholder="What changed in this build" value={notes} onChange={(e) => setNotes(e.target.value)} />
+          </label>
+          <button type="button" className={btnGhost} onClick={reset} disabled={upload.isPending}>
+            Clear
+          </button>
+          <button type="submit" className={btnPrimary} disabled={Boolean(problem) || upload.isPending}>
+            {upload.isPending ? <Loader2 size={14} className="animate-spin" /> : <UploadCloud size={14} />}
+            {upload.isPending ? `Uploading ${pct}%` : "Upload release"}
+          </button>
+          <details className="@3xl:col-span-5">
+            <summary className="cursor-pointer text-xs text-slate-500">
+              Signature text (optional — or drop the .sig file above)
+            </summary>
+            <textarea className={`${inputCls} mt-2 font-mono text-xs`} rows={2} value={signature} onChange={(e) => setSignature(e.target.value)} />
+          </details>
+        </form>
+      )}
+    </div>
   );
 }
 
 function ReleasesTable({ releases, onUse }) {
+  const [busy, setBusy] = useState(null);
+  const dl = async (key, fn) => {
+    setBusy(key);
+    try {
+      await fn();
+    } catch (e) {
+      showApiError(e, "Download failed");
+    } finally {
+      setBusy(null);
+    }
+  };
   if (!releases.length)
-    return <EmptyState icon={FileUp} title="No firmware uploaded yet" hint="Upload the app .bin above." className="h-32" />;
+    return <EmptyState icon={FileUp} title="No firmware uploaded yet" hint="Drop the build files above." className="h-32" />;
   return (
     <div className="scroll-thin overflow-x-auto">
       <table className="w-full text-left text-sm">
         <thead className="text-[11px] uppercase tracking-wider text-slate-500">
           <tr className="border-b border-(--border-solid)">
             <th className="py-2 pr-4 font-semibold">Version</th>
-            <th className="py-2 pr-4 font-semibold">File</th>
-            <th className="py-2 pr-4 font-semibold">Size</th>
-            <th className="py-2 pr-4 font-semibold">SHA-256</th>
+            <th className="py-2 pr-4 font-semibold">Files</th>
+            <th className="py-2 pr-4 font-semibold">SHA-256 (app)</th>
             <th className="py-2 pr-4 font-semibold">Uploaded</th>
             <th className="py-2" />
           </tr>
@@ -206,24 +347,50 @@ function ReleasesTable({ releases, onUse }) {
           {releases.map((r) => {
             const mismatch = r.embedded_version && r.embedded_version !== r.version;
             return (
-              <tr key={r.id} className="border-b border-(--border-solid) last:border-0">
+              <tr key={r.id} className="border-b border-(--border-solid) align-top last:border-0">
                 <td className="py-2.5 pr-4">
                   <div className="font-semibold text-slate-900">{r.version}</div>
                   <div className="text-[11px] text-slate-500">
-                    {r.product} · {r.hardware_revision}
+                    {r.chip || "esp32"} · {r.hardware_revision}
                     {r.signed && " · signed"}
                   </div>
+                  {r.notes && <div className="mt-0.5 max-w-[220px] truncate text-[11px] text-slate-500">{r.notes}</div>}
                   {mismatch && (
                     <div className="mt-0.5 flex items-center gap-1 text-[11px] font-medium text-amber-600">
                       <ShieldAlert size={11} /> BIN says {r.embedded_version}
                     </div>
                   )}
                 </td>
-                <td className="py-2.5 pr-4 text-slate-700">
-                  <div className="max-w-[220px] truncate">{r.file_name || "—"}</div>
-                  {r.notes && <div className="max-w-[220px] truncate text-[11px] text-slate-500">{r.notes}</div>}
+                <td className="py-2.5 pr-4">
+                  <ul className="space-y-1 text-[12px]">
+                    <li>
+                      <button
+                        type="button"
+                        className="inline-flex items-center gap-1.5 font-medium text-blue-600 hover:underline"
+                        onClick={() => dl(`r${r.id}`, () => downloadFirmware(r.id, r.file_name))}
+                      >
+                        {busy === `r${r.id}` ? <Loader2 size={12} className="animate-spin" /> : <Download size={12} />}
+                        {r.file_name || "app.bin"}
+                      </button>
+                      <span className="ml-1.5 text-slate-500">app · {fmtBytes(r.file_size)} · OTA</span>
+                    </li>
+                    {(r.assets ?? []).map((a) => (
+                      <li key={a.id}>
+                        <button
+                          type="button"
+                          className="inline-flex items-center gap-1.5 text-slate-700 hover:text-blue-600 hover:underline"
+                          onClick={() => dl(`a${a.id}`, () => downloadFirmwareAsset(r.id, a.id, baseName(a.file_name)))}
+                        >
+                          {busy === `a${a.id}` ? <Loader2 size={12} className="animate-spin" /> : <Download size={12} />}
+                          {baseName(a.file_name)}
+                        </button>
+                        <span className="ml-1.5 text-slate-500">
+                          {a.kind.replace("_", " ")} · {fmtBytes(a.file_size)}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
                 </td>
-                <td className="py-2.5 pr-4 tabular-nums text-slate-700">{fmtBytes(r.file_size)}</td>
                 <td className="py-2.5 pr-4 font-mono text-[11px] text-slate-500" title={r.sha256}>
                   {r.sha256.slice(0, 12)}…
                 </td>
@@ -658,7 +825,7 @@ export default function FirmwarePage() {
           </Card>
         ) : (
           <>
-            <Card title="Firmware releases" subtitle="Upload the ESP32 application .bin — size, SHA-256 and the embedded version are read by the server">
+            <Card title="Firmware releases" subtitle="Upload an ESP32-S3 build — only the app image goes over the air; the other files are kept with the release">
               <div className="space-y-5">
                 <UploadRelease />
                 {releasesQuery.isLoading ? (
