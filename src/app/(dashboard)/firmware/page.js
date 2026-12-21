@@ -13,6 +13,7 @@ import {
   Pause,
   Play,
   RotateCcw,
+  Search,
   ShieldAlert,
   Square,
   Undo2,
@@ -23,7 +24,7 @@ import {
 
 import { useShell } from "@/components/ShellContext";
 import Topbar from "@/components/Topbar";
-import { Card, EmptyState, ErrorState, LoadingBlock, PageBody, SegmentedControl } from "@/components/ui";
+import { Card, EmptyState, ErrorState, LoadingBlock, PageBody } from "@/components/ui";
 import { useDevices } from "@/hooks/useDevices";
 import {
   createOtaCampaign,
@@ -112,7 +113,7 @@ const btnDanger = `${btn} bg-red-600 text-white hover:bg-red-500`;
 
 const EXPECTED_CHIP = "esp32s3";
 
-function UploadRelease() {
+function UploadRelease({ onUploaded }) {
   const qc = useQueryClient();
   const filesRef = useRef(null);
   const folderRef = useRef(null);
@@ -177,6 +178,7 @@ function UploadRelease() {
       showSuccess(`Release ${r.version} uploaded (${1 + (r.assets?.length ?? 0)} files)`);
       reset();
       qc.invalidateQueries({ queryKey: queryKeys.ota.releases });
+      onUploaded?.(r.id);
     },
     onError: (e) => {
       setPct(0);
@@ -422,8 +424,9 @@ function NewCampaign({ releases, releaseId, setReleaseId, busyDeviceIds, onCreat
     () => (devicesQuery.data ?? []).filter((d) => !d.is_hidden).sort((a, b) => a.serial_number.localeCompare(b.serial_number)),
     [devicesQuery.data]
   );
-  const [mode, setMode] = useState("selected");
   const [picked, setPicked] = useState(() => new Set());
+  const [search, setSearch] = useState("");
+  const [onlineOnly, setOnlineOnly] = useState(false);
   const [chunk, setChunk] = useState(4096);
   const [parallel, setParallel] = useState(5);
   const [skipCurrent, setSkipCurrent] = useState(true);
@@ -431,17 +434,28 @@ function NewCampaign({ releases, releaseId, setReleaseId, busyDeviceIds, onCreat
 
   const release = releases.find((r) => String(r.id) === String(releaseId));
   const eligible = devices.filter((d) => !busyDeviceIds.has(d.id));
-  const targets = mode === "all" ? eligible : eligible.filter((d) => picked.has(d.id));
+  const q = search.trim().toLowerCase();
+  const visible = devices.filter(
+    (d) =>
+      (!onlineOnly || d.link_state === "online") &&
+      (!q || [d.name, d.serial_number, d.city].some((v) => (v || "").toLowerCase().includes(q)))
+  );
+  const visibleEligible = visible.filter((d) => !busyDeviceIds.has(d.id));
+  // Always an explicit list of IDs: what is ticked is exactly what is updated.
+  const targets = eligible.filter((d) => picked.has(d.id));
+  const allTicked = eligible.length > 0 && targets.length === eligible.length;
+  const visibleAllTicked = visibleEligible.length > 0 && visibleEligible.every((d) => picked.has(d.id));
+  const visibleSomeTicked = visibleEligible.some((d) => picked.has(d.id));
 
   const create = useMutation({
     mutationFn: () =>
       createOtaCampaign({
         release: Number(releaseId),
-        ...(mode === "all" ? { all: true } : { devices: [...picked] }),
+        devices: targets.map((d) => d.id),
         chunk_size: Number(chunk),
         max_parallel: Number(parallel),
         skip_if_current: skipCurrent,
-        name: `${release?.version} → ${mode === "all" ? "all loggers" : `${targets.length} logger${targets.length === 1 ? "" : "s"}`}`,
+        name: `${release?.version} → ${allTicked ? "all loggers" : `${targets.length} logger${targets.length === 1 ? "" : "s"}`}`,
         confirm: true,
       }),
     onSuccess: (c) => {
@@ -462,36 +476,34 @@ function NewCampaign({ releases, releaseId, setReleaseId, busyDeviceIds, onCreat
       next.has(id) ? next.delete(id) : next.add(id);
       return next;
     });
-
-  if (!releases.length) return <p className="text-sm text-slate-500">Upload a release first.</p>;
+  const setVisible = (on) =>
+    setPicked((prev) => {
+      const next = new Set(prev);
+      visibleEligible.forEach((d) => (on ? next.add(d.id) : next.delete(d.id)));
+      return next;
+    });
 
   return (
     <div className="space-y-4">
-      <div className="grid gap-3 @3xl:grid-cols-[1.2fr_auto_0.5fr_0.5fr] @3xl:items-end">
+      <div className="grid gap-3 @3xl:grid-cols-[1.4fr_0.5fr_0.5fr] @3xl:items-end">
         <label className="block">
-          <span className="hud-label mb-1 block">Firmware</span>
-          <select className={inputCls} value={releaseId ?? ""} onChange={(e) => setReleaseId(e.target.value)}>
+          <span className="hud-label mb-1 block">1 · Firmware</span>
+          <select
+            className={inputCls}
+            value={releaseId ?? ""}
+            disabled={!releases.length}
+            onChange={(e) => setReleaseId(e.target.value)}
+          >
             <option value="" disabled>
-              Choose a release…
+              {releases.length ? "Choose a release…" : "Upload a release above first"}
             </option>
             {releases.map((r) => (
               <option key={r.id} value={r.id}>
-                {r.version} — {r.hardware_revision} — {fmtBytes(r.file_size)}
+                {r.version} — {r.chip || "esp32"} — {r.hardware_revision} — {fmtBytes(r.file_size)}
               </option>
             ))}
           </select>
         </label>
-        <div>
-          <span className="hud-label mb-1 block">Target</span>
-          <SegmentedControl
-            options={[
-              { value: "selected", label: "Selected loggers" },
-              { value: "all", label: "All loggers" },
-            ]}
-            value={mode}
-            onChange={setMode}
-          />
-        </div>
         <label className="block">
           <span className="hud-label mb-1 block">Chunk size</span>
           <select className={inputCls} value={chunk} onChange={(e) => setChunk(e.target.value)}>
@@ -503,7 +515,7 @@ function NewCampaign({ releases, releaseId, setReleaseId, busyDeviceIds, onCreat
           </select>
         </label>
         <label className="block">
-          <span className="hud-label mb-1 block">At once</span>
+          <span className="hud-label mb-1 block">Loggers at once</span>
           <input
             type="number"
             min={1}
@@ -515,31 +527,58 @@ function NewCampaign({ releases, releaseId, setReleaseId, busyDeviceIds, onCreat
         </label>
       </div>
 
-      <div className="rounded-lg border border-(--border-solid)">
-        <div className="flex items-center justify-between border-b border-(--border-solid) px-3 py-2 text-[11px] uppercase tracking-wider text-slate-500">
-          <span>
-            {mode === "all" ? `${eligible.length} loggers will be updated` : `${targets.length} of ${eligible.length} selected`}
-          </span>
-          {mode === "selected" && eligible.length > 0 && (
-            <button
-              type="button"
-              className="font-semibold normal-case tracking-normal text-blue-600 hover:underline"
-              onClick={() => setPicked(picked.size === eligible.length ? new Set() : new Set(eligible.map((d) => d.id)))}
-            >
-              {picked.size === eligible.length ? "Clear" : "Select all"}
-            </button>
-          )}
-        </div>
-        {devicesQuery.isLoading ? (
-          <LoadingBlock className="h-24" />
-        ) : (
-          <ul className="scroll-thin grid max-h-72 gap-px overflow-y-auto @2xl:grid-cols-2 @5xl:grid-cols-3">
-            {devices.map((d) => {
+      <div>
+        <span className="hud-label mb-1 block">2 · Loggers to update</span>
+        <div className="rounded-lg border border-(--border-solid)">
+          <div className="flex flex-wrap items-center gap-3 border-b border-(--border-solid) px-3 py-2">
+            <label className="flex cursor-pointer items-center gap-2 text-sm font-semibold text-slate-900">
+              <input
+                type="checkbox"
+                className="h-4 w-4 accent-blue-600"
+                disabled={!visibleEligible.length}
+                checked={visibleAllTicked}
+                ref={(el) => el && (el.indeterminate = visibleSomeTicked && !visibleAllTicked)}
+                onChange={() => setVisible(!visibleAllTicked)}
+              />
+              {q || onlineOnly ? `Select all shown (${visibleEligible.length})` : `Select all loggers (${eligible.length})`}
+            </label>
+            <div className="ml-auto flex flex-wrap items-center gap-2">
+              <div className="relative">
+                <Search size={13} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                <input
+                  className="w-48 rounded-lg border border-(--border-solid) bg-(--surface-solid) py-1.5 pl-7 pr-2 text-xs text-slate-900 outline-none focus:ring-2 focus:ring-blue-400/40"
+                  placeholder="Search name, serial, city"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                />
+              </div>
+              <button
+                type="button"
+                aria-pressed={onlineOnly}
+                onClick={() => setOnlineOnly((v) => !v)}
+                className={`rounded-lg px-2.5 py-1.5 text-xs font-semibold ring-1 transition ${
+                  onlineOnly ? "bg-emerald-50 text-emerald-700 ring-emerald-200" : "text-slate-500 ring-(--border-solid) hover:text-slate-700"
+                }`}
+              >
+                Online only
+              </button>
+              <span className="text-xs tabular-nums text-slate-500">
+                {targets.length} of {eligible.length} selected
+              </span>
+            </div>
+          </div>
+          {devicesQuery.isLoading ? (
+            <LoadingBlock className="h-24" />
+          ) : !visible.length ? (
+            <p className="px-3 py-6 text-center text-xs text-slate-500">No loggers match.</p>
+          ) : (
+            <ul className="scroll-thin grid max-h-80 gap-px overflow-y-auto @2xl:grid-cols-2 @5xl:grid-cols-3">
+              {visible.map((d) => {
               const busy = busyDeviceIds.has(d.id);
               const current = d.firmware_reported || d.firmware_version || "—";
               const same =
                 release && current.replace(/^v/i, "") === release.version.replace(/^v/i, "");
-              const checked = mode === "all" ? !busy : picked.has(d.id);
+              const checked = picked.has(d.id);
               return (
                 <li key={d.id}>
                   <label
@@ -548,7 +587,7 @@ function NewCampaign({ releases, releaseId, setReleaseId, busyDeviceIds, onCreat
                     <input
                       type="checkbox"
                       className="h-4 w-4 accent-blue-600"
-                      disabled={busy || mode === "all"}
+                      disabled={busy}
                       checked={checked}
                       onChange={() => toggle(d.id)}
                     />
@@ -567,8 +606,9 @@ function NewCampaign({ releases, releaseId, setReleaseId, busyDeviceIds, onCreat
                 </li>
               );
             })}
-          </ul>
-        )}
+            </ul>
+          )}
+        </div>
       </div>
 
       <div className="flex flex-wrap items-center gap-3">
@@ -597,7 +637,7 @@ function NewCampaign({ releases, releaseId, setReleaseId, busyDeviceIds, onCreat
               disabled={!release || targets.length === 0}
               onClick={() => setConfirming(true)}
             >
-              <Play size={14} /> Start update
+              <Play size={14} /> {targets.length ? `Update ${targets.length} logger${targets.length === 1 ? "" : "s"}` : "Start update"}
             </button>
           )}
         </div>
@@ -827,7 +867,12 @@ export default function FirmwarePage() {
           <>
             <Card title="Firmware releases" subtitle="Upload an ESP32-S3 build — only the app image goes over the air; the other files are kept with the release">
               <div className="space-y-5">
-                <UploadRelease />
+                <UploadRelease
+                  onUploaded={(id) => {
+                    setReleaseId(String(id));
+                    setTimeout(() => newRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 300);
+                  }}
+                />
                 {releasesQuery.isLoading ? (
                   <LoadingBlock className="h-24" />
                 ) : releasesQuery.isError ? (
@@ -845,7 +890,7 @@ export default function FirmwarePage() {
             </Card>
 
             <div ref={newRef}>
-              <Card title="Start an update" subtitle="All loggers at once, or a selection. Each logger downloads chunk by chunk and confirms every one.">
+              <Card title="Start an update" subtitle="Pick the firmware, tick the loggers (or Select all), then start. Each logger downloads chunk by chunk and confirms every one.">
                 <NewCampaign
                   releases={releases}
                   releaseId={releaseId}
