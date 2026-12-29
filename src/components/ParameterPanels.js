@@ -17,14 +17,14 @@ import { formatNumber, formatPower } from "@/lib/format";
 
 const dash = "—";
 
-function fmt(value, unit, digits = 2) {
+export function fmt(value, unit, digits = 2) {
   if (value === null || value === undefined || value === "") return dash;
   const number = Number(value);
   if (Number.isNaN(number)) return dash;
   return `${formatNumber(number, digits)}${unit ? ` ${unit}` : ""}`;
 }
 
-function ParamGrid({ rows }) {
+export function ParamGrid({ rows }) {
   return (
     <dl className="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-3">
       {rows.map((row) => (

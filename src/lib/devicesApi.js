@@ -110,6 +110,35 @@ export const fetchInverterCommands = (deviceId, unitId, limit = 10) =>
     `/devices/devices/${deviceId}/commands/${qs({ unit_id: unitId ?? undefined, limit })}`
   );
 
+// ---- PCS (battery power conversion system) — read-only monitoring ----
+// A PCS is a separate stream from the PV inverters (schema `ornate-pcs-1`),
+// stored in its own tables so its signed power never lands in generation
+// figures. Values are kW / kvar / kVA as the logger sends them, NOT watts.
+//
+// There is deliberately no sendPcsCommand here. A PCS moves real power in and
+// out of a battery; commands are only ever sent with the hardware engineer on
+// site, and this round of the portal is monitoring only. The commands endpoint
+// below lists the RESPONSES loggers publish (e.g. from the local panel).
+
+/** Every PCS unit behind the user's dataloggers: {results: [...]}. */
+export const fetchPcsFleet = () => getData("/devices/devices/pcs_fleet/");
+
+/**
+ * Units (latest values, status, info) plus a time series for one datalogger.
+ * `range` 24h|3d|7d|30d, `interval` thins the series to one reading per N
+ * minutes, `pcs_id` scopes the series to one unit on a multi-PCS logger.
+ */
+export const fetchPcs = (deviceId, { range = "24h", interval, page_size, pcs_id } = {}) =>
+  getData(`/devices/devices/${deviceId}/pcs/${qs({ range, interval, page_size, pcs_id })}`);
+
+/** Retained fault state (FW1..FW8, active[]) and raised/cleared event history. */
+export const fetchPcsFaults = (deviceId, { pcs_id, limit = 200 } = {}) =>
+  getData(`/devices/devices/${deviceId}/pcs/faults/${qs({ pcs_id, limit })}`);
+
+/** Command responses the logger published on pcs/<n>/cmd/response. Read-only. */
+export const fetchPcsCommands = (deviceId, { pcs_id, limit = 100 } = {}) =>
+  getData(`/devices/devices/${deviceId}/pcs/commands/${qs({ pcs_id, limit })}`);
+
 // ---- Ops ----
 export const fetchMqttHealth = () => getData("/devices/mqtt/health/");
 

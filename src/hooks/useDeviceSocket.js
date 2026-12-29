@@ -96,6 +96,9 @@ export function useDeviceSocket({ enabled = true } = {}) {
           // let the derived queries refetch rather than showing stale KPIs.
           queryClient.invalidateQueries({ queryKey: queryKeys.overview });
           queryClient.invalidateQueries({ queryKey: queryKeys.devices.all });
+          // PCS readings arrive through the same ingest worker and the same
+          // `device_updates` nudge, but live under their own key root.
+          queryClient.invalidateQueries({ queryKey: queryKeys.pcs.all });
         }
       };
 

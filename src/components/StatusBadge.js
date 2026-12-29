@@ -44,10 +44,14 @@ const STATUS_MAP = {
   },
 };
 
-export default function StatusBadge({ status, className = "" }) {
+// `title` is an optional tooltip for screens that know WHY a device is in a
+// state (the PCS page explains "No Data" as "logger online, PCS not
+// answering"); without it the badge renders exactly as before.
+export default function StatusBadge({ status, className = "", title }) {
   const style = STATUS_MAP[status] || STATUS_MAP.unknown;
   return (
     <span
+      title={title}
       className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wide ring-1 ${style.bg} ${style.text} ${style.ring} ${className}`}
     >
       <span

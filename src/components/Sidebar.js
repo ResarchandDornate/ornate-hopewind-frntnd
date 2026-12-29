@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import {
   AlertTriangle,
   BarChart3,
+  BatteryCharging,
   ChevronsLeft,
   ChevronsRight,
   Cpu,
@@ -29,6 +30,10 @@ const NAV = [
     icon: Cpu,
     children: [{ href: "/analytics", label: "Analytics", icon: BarChart3 }],
   },
+  // Battery PCS units, read-only. Its own entry rather than a Devices child:
+  // the device screens are PV-specific (strings, MPPT, yield) and a PCS shares
+  // none of that.
+  { href: "/pcs", label: "PCS", icon: BatteryCharging },
   { href: "/faults", label: "Faults", icon: AlertTriangle },
   { href: "/firmware", label: "Firmware", icon: HardDriveUpload, staffOnly: true },
   { href: "/settings", label: "Settings", icon: Settings },

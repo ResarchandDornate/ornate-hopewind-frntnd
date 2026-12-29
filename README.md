@@ -43,6 +43,8 @@ it, so pointing the app at a different backend moves both.
 | `/devices` | Full fleet with search and status filtering |
 | `/devices/[id]` | One device: live KPIs, generation, parameter chart, raw readings |
 | `/analytics` | Fleet trend, per-device energy ranking with share |
+| `/pcs` | Battery PCS units (schema `ornate-pcs-1`), read-only: status, state, ± power, battery V/I, IGBT temp, faults |
+| `/pcs/[deviceId]` | One logger's PCS unit(s): KPIs, link status, AC / power / DC / status panels, active faults (reset class, "do not reset" for MANUFACTURER), fault history, trends, command responses (no control from the portal) |
 | `/faults` | Active faults and fault history |
 | `/settings` | Profile, system health, change password |
 

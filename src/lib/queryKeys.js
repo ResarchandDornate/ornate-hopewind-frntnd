@@ -38,6 +38,20 @@ export const queryKeys = {
     commands: (id, unitId) => ["devices", "commands", String(id), unitId ?? "all"],
     meter: (id, range) => ["devices", "meter", String(id), range],
   },
+  // PCS keys sit under their own root so the socket can invalidate every PCS
+  // screen in one call without also refetching the inverter queries.
+  pcs: {
+    all: ["pcs"],
+    fleet: ["pcs", "fleet"],
+    detail: (id, params) => ["pcs", "detail", String(id), params ?? {}],
+    faults: (id, pcsId, limit) => ["pcs", "faults", String(id), pcsId ?? "all", limit ?? 200],
+    commands: (id, pcsId, limit) => ["pcs", "commands", String(id), pcsId ?? "all", limit ?? 100],
+  },
+  // The PCS trend series sits OUTSIDE the "pcs" root on purpose: the socket
+  // invalidates ["pcs"] after every ingest batch, and a 7- or 30-day series is
+  // a full range scan on the backend (thinning happens in Python). The series
+  // refreshes on its own schedule instead - see usePcsSeries.
+  pcsSeries: (id, params) => ["pcs-series", String(id), params ?? {}],
   readings: (params) => ["readings", params ?? {}],
   aggregates: (params) => ["aggregates", params ?? {}],
   analytics: (params) => ["analytics", params ?? {}],

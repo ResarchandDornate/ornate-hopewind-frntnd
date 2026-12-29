@@ -328,6 +328,17 @@ export default function DeviceDetailPage({ unitId = null, deviceId = null, embed
                   data lands in real time. */}
             Last seen {formatLastSeen(device?.last_heard_at || device?.last_seen)}
           </span>
+          {/* A logger with a battery PCS behind it: link to the PCS screen
+              rather than mixing signed charge/discharge power into this
+              PV-oriented page. `pcs_units` comes from DeviceSerializer. */}
+          {Number(device?.pcs_units) > 0 && (
+            <Link
+              href={`/pcs/${id}`}
+              className="text-xs font-semibold text-orange-600 hover:text-orange-700"
+            >
+              PCS →
+            </Link>
+          )}
         </div>
       </div>
 
