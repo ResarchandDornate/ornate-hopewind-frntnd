@@ -39,21 +39,25 @@ export function ResetChip({ reset }) {
 }
 
 /**
- * Signed PCS power as a word plus the absolute value, so "-30" is never left
- * for the reader to interpret: "Charging 30.00 kW". Colour is a second channel
- * only - the word carries the meaning.
+ * Signed PCS power or battery / DC current as a word plus the absolute value,
+ * so "-30" is never left for the reader to interpret: "Charging 30.00 kW",
+ * "Discharging 12.5 A". The protocol signs all of them + discharge, - charge.
+ * Colour is a second channel only - the word carries the meaning.
  */
-export function PowerFlow({ kw, digits = 2, className = "" }) {
+export function PowerFlow({ kw, unit = "kW", digits = 2, className = "" }) {
   const dir = powerDirection(kw);
   if (dir.word == null) return <span className={`text-slate-400 ${className}`}>—</span>;
   const Icon = dir.word === "Discharging" ? ArrowUpFromLine : dir.word === "Charging" ? ArrowDownToLine : Minus;
   const colour =
     dir.word === "Discharging" ? "text-orange-600" : dir.word === "Charging" ? "text-green-700" : "text-slate-500";
   return (
-    <span className={`inline-flex items-center gap-1.5 whitespace-nowrap ${className}`}>
+    <span
+      className={`inline-flex items-center gap-1.5 whitespace-nowrap ${className}`}
+      title="+ discharge / − charge"
+    >
       <Icon size={13} className={colour} aria-hidden="true" />
       <span className={`text-xs font-semibold ${colour}`}>{dir.word}</span>
-      <span className="tabular-nums text-slate-900">{formatKw(dir.abs, "kW", digits)}</span>
+      <span className="tabular-nums text-slate-900">{formatKw(dir.abs, unit, digits)}</span>
     </span>
   );
 }
