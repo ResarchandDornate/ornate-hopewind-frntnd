@@ -1,18 +1,20 @@
 "use client";
 
+import { useMemo } from "react";
 import { OctagonAlert, ShieldCheck } from "lucide-react";
 
 import { ResetChip } from "@/components/pcs/PcsChips";
 import { Card, EmptyState, ErrorState, LoadingBlock } from "@/components/ui";
 import { usePcsFaults } from "@/hooks/usePcs";
 import { formatDateTime } from "@/lib/format";
-import { formatHexWord, isManufacturerFault, resetClassInfo, toNumber } from "@/lib/pcsStatus";
-
-// FW1..FW8 are the fault words 0x1700..0x1707, in order.
-const FAULT_WORDS = Array.from({ length: 8 }, (_, index) => ({
-  label: `FW${index + 1}`,
-  register: `0x${(0x1700 + index).toString(16).toUpperCase()}`,
-}));
+import {
+  FAULT_WORDS,
+  activeFaults,
+  formatHexWord,
+  isManufacturerFault,
+  resetClassInfo,
+  toNumber,
+} from "@/lib/pcsStatus";
 
 /**
  * `since` / `first_seen` arrive as the logger's local "YYYY-MM-DD HH:MM:SS"
@@ -34,6 +36,13 @@ function ActiveFault({ fault }) {
         <span className="readout text-xs font-semibold text-slate-500">{fault.code}</span>
         <span className="font-semibold text-slate-900">{fault.name || `Unknown fault ${fault.code}`}</span>
         <ResetChip reset={fault.reset} />
+        {fault.fromWordsOnly && (
+          // Decoded from FW1..FW8 because the logger's 960-byte message had
+          // no room to list it.
+          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600 ring-1 ring-slate-200">
+            from fault word
+          </span>
+        )}
         {manufacturer && (
           // A fixed dark red, NOT bg-red-600: globals.css remaps --color-red-600
           // to light pink (#fca5a5) under .dark and leaves text-white alone,
@@ -49,7 +58,7 @@ function ActiveFault({ fault }) {
         {todo}
       </p>
       <p className="mt-1 text-[11px] text-slate-400">
-        Since {localText(fault.since)}
+        {fault.since ? `Since ${localText(fault.since)}` : "Not listed in the message"}
         {fault.group ? ` · ${fault.group}` : ""}
         {fault.register ? ` · ${fault.register}${fault.bit != null ? ` bit ${fault.bit}` : ""}` : ""}
       </p>
@@ -58,24 +67,26 @@ function ActiveFault({ fault }) {
 }
 
 /**
- * Faults of one PCS: the retained fault state (what is active now, plus the
- * raw FW1..FW8 words for checking the decoding) and the raised/cleared event
- * history. Read-only - there is no reset button, and MANUFACTURER faults say
+ * Faults of one PCS: the retained fault state (what is active now - the
+ * message's list merged with EVERY set bit of FW1..FW8 decoded through the
+ * fault table, so faults that did not fit the 960-byte message still get a
+ * name - plus the raw words for checking the decoding) and the raised/cleared
+ * event history. Read-only - there is no reset button, and MANUFACTURER faults say
  * "do not reset" in the row itself, not only in a tooltip.
  */
 export default function PcsFaultsPanel({ deviceId, pcsId }) {
   const query = usePcsFaults(deviceId, pcsId);
   const state = query.data?.fault_state ?? null;
   const events = query.data?.events ?? [];
-  const active = Array.isArray(state?.active) ? state.active : [];
+  const words = useMemo(() => (Array.isArray(state?.fw) ? state.fw : []), [state]);
+  const active = useMemo(() => activeFaults(state?.active, words), [state, words]);
   const notShown = toNumber(state?.not_shown) ?? 0;
-  const words = Array.isArray(state?.fw) ? state.fw : [];
 
   return (
     <div className="grid grid-cols-1 gap-5 xl:grid-cols-5">
       <Card
         className="xl:col-span-2"
-        title="Active faults"
+        title={state ? `Active faults (${active.length})` : "Active faults"}
         subtitle={state ? `Fault message of ${formatDateTime(state.timestamp || state.updated_at)}` : "From the retained fault message"}
       >
         {query.isLoading ? (
@@ -102,8 +113,8 @@ export default function PcsFaultsPanel({ deviceId, pcsId }) {
               // The logger caps a message at 960 bytes and drops the faults
               // that do not fit; the words below still carry every bit.
               <p className="text-xs font-semibold text-amber-700">
-                {notShown} more active fault(s) did not fit in the logger&apos;s message. The fault
-                words below include them.
+                {notShown} active fault(s) did not fit in the logger&apos;s message; they are
+                decoded above from the fault words.
               </p>
             )}
             <div>
@@ -115,7 +126,7 @@ export default function PcsFaultsPanel({ deviceId, pcsId }) {
                     <div
                       key={word.label}
                       className={`rounded-lg px-2.5 py-2 ${value ? "bg-red-50 ring-1 ring-red-100" : "bg-(--background-flat)"}`}
-                      title={`${word.label} = register ${word.register}`}
+                      title={`${word.label} = register ${word.register} · ${word.group}`}
                     >
                       <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
                         {word.label} <span className="font-normal text-slate-400">{word.register}</span>
