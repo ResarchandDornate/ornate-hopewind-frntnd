@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "sonner";
 
 import ConnectionGuard from "@/components/ConnectionGuard";
+import { HEALTH_TOASTER_ID } from "@/lib/toast";
 import ThemeProvider, { useTheme } from "@/components/ThemeProvider";
 
 export default function Providers({ children }) {
@@ -44,8 +45,22 @@ export default function Providers({ children }) {
  */
 function ThemedToaster() {
   const { theme } = useTheme();
-  // visibleToasts: sonner's default of 3 would hide the 4th+ toast entirely,
-  // and HealthNotifier can show the server toast, pipeline toasts, 3 device
-  // toasts and a "+N more" summary at once. Other pages rarely have >3 open.
-  return <Toaster position="top-center" theme={theme} richColors closeButton visibleToasts={6} />;
+  return (
+    <>
+      <Toaster position="top-center" theme={theme} richColors closeButton />
+      {/* Health pop-ups (HealthNotifier, toasterId HEALTH_TOASTER_ID) are
+          persistent and re-pop, so they live in a bottom corner: at the top
+          they would cover the sticky Topbar and, on phones, its menu button.
+          visibleToasts: sonner's default of 3 would hide the 4th+ - the server
+          toast, pipeline toasts, 3 device toasts and "+N more" can coexist. */}
+      <Toaster
+        id={HEALTH_TOASTER_ID}
+        position="bottom-right"
+        theme={theme}
+        richColors
+        closeButton
+        visibleToasts={6}
+      />
+    </>
+  );
 }

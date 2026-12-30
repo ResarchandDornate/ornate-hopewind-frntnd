@@ -1,5 +1,11 @@
 import { toast } from "sonner";
 
+/**
+ * Second <Toaster> (Providers.js, bottom-right) for HealthNotifier's
+ * persistent connection pop-ups; every other toast uses the default one.
+ */
+export const HEALTH_TOASTER_ID = "health";
+
 export const showSuccess = (message) => toast.success(message);
 export const showError = (message) => toast.error(message);
 export const showInfo = (message) => toast.info(message);

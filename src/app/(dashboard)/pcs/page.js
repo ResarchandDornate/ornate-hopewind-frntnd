@@ -106,11 +106,14 @@ export default function PcsFleetPage() {
   );
 
   const counts = useMemo(() => {
-    const c = { live: 0, stale: 0, offline: 0, fault: 0 };
+    // Same rule as the filters (row.conn.status === value): "unknown" (no
+    // status or reading yet) is counted on its own, not as offline, so the
+    // "N offline" figure matches what the Offline filter lists.
+    const c = { live: 0, stale: 0, offline: 0, unknown: 0, fault: 0 };
     for (const row of rows) {
-      if (row.conn.status === "live") c.live += 1;
-      else if (row.conn.status === "stale") c.stale += 1;
-      else c.offline += 1;
+      const status = row.conn.status;
+      if (status === "live" || status === "stale" || status === "offline") c[status] += 1;
+      else c.unknown += 1;
       if (isFaulted(row)) c.fault += 1;
     }
     return c;
@@ -133,6 +136,8 @@ export default function PcsFleetPage() {
 
   const summary = query.data
     ? `${counts.live} online · ${counts.stale} no data · ${counts.offline} offline${
+        counts.unknown ? ` · ${counts.unknown} awaiting first status` : ""
+      }${
         counts.fault ? ` · ${counts.fault} faulted` : ""
       } · ${visible.length} of ${rows.length} shown · read-only monitoring`
     : "Read-only monitoring";

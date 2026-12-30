@@ -2,12 +2,13 @@
 
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Database, KeyRound, Radio, User } from "lucide-react";
+import { Activity, Database, KeyRound, Radio, User } from "lucide-react";
 
 import { useShell } from "@/components/ShellContext";
 import DisplayScalePicker from "@/components/DisplayScalePicker";
 import { ThemePicker } from "@/components/ThemeToggle";
 import Topbar from "@/components/Topbar";
+import useSystemHealth, { isBackendDown } from "@/hooks/useSystemHealth";
 import { Card, PageBody } from "@/components/ui";
 import { postData } from "@/lib/api";
 import {
@@ -20,7 +21,7 @@ import {
   updateDevice,
 } from "@/lib/devicesApi";
 import { formatLastSeen } from "@/lib/deviceStatus";
-import { unitLabel } from "@/lib/format";
+import { formatDateTime, unitLabel } from "@/lib/format";
 import { queryKeys } from "@/lib/queryKeys";
 import { showApiError, showError, showSuccess } from "@/lib/toast";
 
@@ -43,6 +44,10 @@ export default function SettingsPage() {
     refetchInterval: 60000,
     retry: false,
   });
+
+  // GET /devices/health/: shares HealthNotifier's cache entry and poll
+  // (passive = no timer of its own). Undefined until its first answer.
+  const health = useSystemHealth({ passive: true });
 
   const me = meQuery.data?.data;
 
@@ -108,6 +113,7 @@ export default function SettingsPage() {
                 value={dbQuery.isError ? "Unreachable" : dbQuery.data?.database === "ok" ? "OK" : "—"}
                 tone={dbQuery.data?.database === "ok" ? "good" : "warn"}
               />
+              <PipelineRows health={health} />
             </dl>
           </Card>
         </div>
@@ -357,16 +363,91 @@ function InverterNameCard() {
   );
 }
 
-function Row({ icon: Icon, label, value, tone }) {
-  const toneClass =
-    tone === "good" ? "text-green-600" : tone === "warn" ? "text-amber-600" : "text-slate-900";
+const PIPELINE_STATUS = {
+  ok: ["OK", "good"],
+  degraded: ["Degraded", "warn"],
+  down: ["Down", "bad"],
+};
+
+/**
+ * "Data pipeline" + "Connection issues" rows from GET /devices/health/ (the
+ * same verdict the pop-ups use). The result is a value, never thrown:
+ * { ok: true, data } or { ok: false, status } - see useSystemHealth.
+ */
+function PipelineRows({ health }) {
+  const pipe = health?.ok ? health.data.pipeline : null;
+
+  let pipeValue;
+  let pipeTone;
+  if (pipe) {
+    [pipeValue, pipeTone] = PIPELINE_STATUS[pipe.status] ?? [String(pipe.status || "Unknown"), "warn"];
+  } else if (!health) {
+    pipeValue = "…";
+  } else if (health.status === 404) {
+    pipeValue = "Not available (backend too old)";
+  } else if (isBackendDown(health)) {
+    pipeValue = "Unreachable";
+    pipeTone = "bad";
+  } else {
+    pipeValue = "Not available";
+  }
+  const pipeDetail = pipe
+    ? `MQTT worker ${pipe.mqtt_worker} · broker ${pipe.broker} · HiveMQ bridge ${pipe.bridge} · cloud ${pipe.cloud}${
+        pipe.last_message_at ? ` · last message ${formatDateTime(pipe.last_message_at)}` : ""
+      }`
+    : null;
+
+  let issuesValue = null;
+  let issuesTone;
+  let issuesDetail = null;
+  if (health?.ok) {
+    const total = Number(health.data.issue_count) || 0;
+    const serverIssues = Array.isArray(pipe?.issues) ? pipe.issues : [];
+    const devices = Array.isArray(health.data.devices) ? health.data.devices : [];
+    const affected = devices.filter((d) => d?.status === "issue");
+    if (total === 0) {
+      issuesValue = "None";
+      issuesTone = "good";
+    } else {
+      issuesValue = `${total} (${serverIssues.length} server, ${total - serverIssues.length} logger)`;
+      issuesTone = "warn";
+      const names = [
+        ...serverIssues.map((issue) => issue?.title).filter(Boolean),
+        ...affected.map((d) => d.name || d.serial_number || `Device ${d.id}`),
+      ];
+      if (names.length) {
+        issuesDetail = names.length > 6 ? `${names.slice(0, 6).join(", ")} +${names.length - 6} more` : names.join(", ");
+      }
+    }
+  }
+
   return (
-    <div className="flex items-center justify-between gap-4">
-      <dt className="flex items-center gap-2 text-slate-500">
-        {Icon && <Icon size={15} className="text-slate-400" />}
-        {label}
-      </dt>
-      <dd className={`text-right font-medium ${toneClass}`}>{value || "—"}</dd>
+    <>
+      <Row icon={Activity} label="Data pipeline" value={pipeValue} tone={pipeTone} detail={pipeDetail} />
+      <Row icon={Activity} label="Connection issues" value={issuesValue} tone={issuesTone} detail={issuesDetail} />
+    </>
+  );
+}
+
+function Row({ icon: Icon, label, value, tone, detail }) {
+  const toneClass =
+    tone === "good"
+      ? "text-green-600"
+      : tone === "warn"
+        ? "text-amber-600"
+        : tone === "bad"
+          ? "text-red-600"
+          : "text-slate-900";
+  return (
+    <div>
+      <div className="flex items-center justify-between gap-4">
+        <dt className="flex items-center gap-2 text-slate-500">
+          {Icon && <Icon size={15} className="text-slate-400" />}
+          {label}
+        </dt>
+        <dd className={`text-right font-medium ${toneClass}`}>{value || "—"}</dd>
+      </div>
+      {detail && <p className="mt-0.5 text-right text-xs text-slate-500">{detail}</p>}
     </div>
   );
 }

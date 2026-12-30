@@ -73,7 +73,7 @@ const isQuietFailure = (result) =>
 
 /**
  * Connection health for the pop-up notifier. Mount ONCE per tab (HealthNotifier
- * does).
+ * does); any other reader passes { passive: true }.
  *
  * react-query never starts an interval refetch while the previous one is still
  * in flight, retry is off (HEALTH_RETRY_MS is the retry), and nothing is sent
@@ -81,13 +81,18 @@ const isQuietFailure = (result) =>
  * keeps several open tabs from multiplying the load; the tab catches up on
  * focus.
  */
-export default function useSystemHealth({ enabled = true } = {}) {
+export default function useSystemHealth({ enabled = true, passive = false } = {}) {
   const query = useQuery({
     queryKey: queryKeys.health,
     queryFn: fetchHealth,
     enabled: enabled && Boolean(getToken()),
+    // passive (Settings page): read HealthNotifier's cached result without a
+    // timer of its own - refetchInterval is per observer, so a second polling
+    // observer would double the requests. Fetches only if nothing is cached.
+    refetchOnMount: !passive,
+    refetchOnWindowFocus: !passive,
     refetchInterval: (q) => {
-      if (!getToken()) return false;
+      if (passive || !getToken()) return false;
       const result = q.state.data;
       if (isQuietFailure(result)) return HEALTH_SLOW_POLL_MS;
       if (isBackendDown(result)) return HEALTH_RETRY_MS;

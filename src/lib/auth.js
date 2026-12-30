@@ -37,9 +37,12 @@ export const setUser = (user) => {
   if (canUseStorage() && user) window.sessionStorage.setItem(USER_KEY, JSON.stringify(user));
 };
 
+/** HealthNotifier's per-tab snooze list; per user, so it goes with the session. */
+export const HEALTH_SNOOZE_KEY = "kb-health-snooze";
+
 export const clearSession = () => {
   if (!canUseStorage()) return;
-  [TOKEN_KEY, REFRESH_KEY, USER_KEY].forEach((key) => window.sessionStorage.removeItem(key));
+  [TOKEN_KEY, REFRESH_KEY, USER_KEY, HEALTH_SNOOZE_KEY].forEach((key) => window.sessionStorage.removeItem(key));
   // Clear any token left by an older build that used localStorage.
   window.localStorage.removeItem(TOKEN_KEY);
 };

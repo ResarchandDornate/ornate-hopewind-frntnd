@@ -15,7 +15,7 @@ import {
   Settings,
 } from "lucide-react";
 
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { clearSession } from "@/lib/auth";
 import { fetchMe } from "@/lib/devicesApi";
@@ -48,8 +48,13 @@ export default function Sidebar({ onNavigate, collapsed = false, onToggle, toggl
   const isStaff = Boolean(meQuery.data?.data?.is_staff);
   const nav = NAV.filter((item) => !item.staffOnly || isStaff);
 
+  const queryClient = useQueryClient();
+
   const handleLogout = () => {
     clearSession();
+    // The health result is per user (their loggers): drop it so the next
+    // login in this tab does not briefly show it on Settings / in pop-ups.
+    queryClient.removeQueries({ queryKey: queryKeys.health });
     showSuccess("Signed out");
     router.replace("/login");
   };

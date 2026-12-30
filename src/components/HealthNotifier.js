@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { format, formatDistanceToNowStrict, isToday } from "date-fns";
 import { toast } from "sonner";
@@ -11,7 +11,9 @@ import useSystemHealth, {
   HEALTH_REPOP_MS,
   isBackendDown,
 } from "@/hooks/useSystemHealth";
+import { HEALTH_SNOOZE_KEY } from "@/lib/auth";
 import { getConnectionState, subscribeConnection } from "@/lib/connectivity";
+import { HEALTH_TOASTER_ID } from "@/lib/toast";
 
 /**
  * Connection-health pop-ups: "which device has a problem, and is it the device
@@ -41,11 +43,14 @@ import { getConnectionState, subscribeConnection } from "@/lib/connectivity";
  *   - devices: one toast per device; above 4, the 3 most important + "+N more".
  * Endpoint missing (404), forbidden or throttled: silent, polled every 60 s.
  *
- * Uses the app's single <Toaster> (Providers.js): richColors + the theme prop
- * give error/warning/info/success colours that are correct in light and dark.
+ * Uses the dedicated bottom-right <Toaster id={HEALTH_TOASTER_ID}>
+ * (Providers.js), so these persistent toasts never cover the Topbar; richColors
+ * + the theme prop give colours that are correct in light and dark.
  */
 
-const SNOOZE_KEY = "kb-health-snooze";
+// Cleared by clearSession (lib/auth.js) so snoozes do not carry over to the
+// next user signing in on the same tab.
+const SNOOZE_KEY = HEALTH_SNOOZE_KEY;
 const SNOOZE_MS = 15 * 60 * 1000;
 // Socket down this long (after having been open) before it counts as "server lost".
 const WS_GRACE_MS = 40 * 1000;
@@ -198,7 +203,13 @@ const compareIds = (a, b) => {
 export default function HealthNotifier() {
   const router = useRouter();
   const { connected } = useShell();
-  const result = useSystemHealth();
+  const cached = useSystemHealth();
+  // The health query outlives this component: after a logout + login in the
+  // same tab, react-query would hand back the previous user's cached result
+  // (their loggers, their /pcs/<id> links) until the first new poll lands.
+  // Only act on polls that settled after this mount.
+  const [mountedAt] = useState(() => Date.now());
+  const result = cached && cached.at >= mountedAt ? cached : undefined;
 
   const latest = useRef({ result, connected });
   const routerRef = useRef(router);
@@ -243,6 +254,7 @@ export default function HealthNotifier() {
     const fn = toast[tone] || toast;
     fn(title, {
       id,
+      toasterId: HEALTH_TOASTER_ID,
       description: <Description lines={lines} />,
       duration: Infinity,
       action: href
@@ -354,7 +366,11 @@ export default function HealthNotifier() {
     } else {
       if (backendShown.current) {
         hide(BACKEND_ID);
-        toast.success("Server connection restored", { id: `${BACKEND_ID}-ok`, duration: RECOVERY_MS });
+        toast.success("Server connection restored", {
+          id: `${BACKEND_ID}-ok`,
+          toasterId: HEALTH_TOASTER_ID,
+          duration: RECOVERY_MS,
+        });
       }
       backendShown.current = false;
       backendSince.current = null;
@@ -453,12 +469,12 @@ export default function HealthNotifier() {
         // to pipeline_down (folded) or vanished from the list has not.
         if (!d || isIssue(d)) continue;
         const text = RECOVERY_TEXT[prev.code] || "back online";
-        toast.success(`${prev.label} ${text}`, { id: `${id}-ok`, duration: RECOVERY_MS });
+        toast.success(`${prev.label} ${text}`, { id: `${id}-ok`, toasterId: HEALTH_TOASTER_ID, duration: RECOVERY_MS });
       } else {
         // A code that turned into another stage of the same problem has not
         // been resolved.
         if (pipeFamiliesNow.has(pipeFamily(prev.code))) continue;
-        toast.success(`${prev.label}: resolved`, { id: `${id}-ok`, duration: RECOVERY_MS });
+        toast.success(`${prev.label}: resolved`, { id: `${id}-ok`, toasterId: HEALTH_TOASTER_ID, duration: RECOVERY_MS });
       }
     }
     activeIssues.current = nextIssues;
