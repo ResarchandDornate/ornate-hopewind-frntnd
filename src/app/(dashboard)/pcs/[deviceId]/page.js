@@ -1,12 +1,12 @@
 "use client";
 
-import { Suspense, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, BatteryCharging, ExternalLink, Gauge, Thermometer, Waves, Zap } from "lucide-react";
 
-import TrendChart from "@/components/charts/TrendChart";
 import KpiCard from "@/components/KpiCard";
 import PcsCommandsPanel from "@/components/pcs/PcsCommandsPanel";
 import { PcsStateChip } from "@/components/pcs/PcsChips";
@@ -15,122 +15,49 @@ import { PcsDeviceDetails, PcsLivePanels, PcsStatusCard } from "@/components/pcs
 import { useShell } from "@/components/ShellContext";
 import StatusBadge from "@/components/StatusBadge";
 import Topbar from "@/components/Topbar";
-import { Card, EmptyState, ErrorState, LoadingBlock, PageBody, SegmentedControl } from "@/components/ui";
-import { usePcsSeries, usePcsUnits } from "@/hooks/usePcs";
+import { Card, EmptyState, ErrorState, LoadingBlock, PageBody } from "@/components/ui";
+import { usePcsUnits } from "@/hooks/usePcs";
 import { fetchDevice } from "@/lib/devicesApi";
 import { formatLastSeen } from "@/lib/deviceStatus";
 import { formatDateTime, formatNumber } from "@/lib/format";
 import {
   decodeDerateFlag,
-  flattenReading,
   fmtValue,
+  formatPowerFlow,
   isDerating,
+  loggerStatusOf,
   pcsConnectionStatus,
+  pcsErrorOf,
   pcsUnitLabel,
   powerDirection,
   toNumber,
 } from "@/lib/pcsStatus";
 import { queryKeys } from "@/lib/queryKeys";
 
-const RANGES = [
-  { value: "24h", label: "1 Day" },
-  { value: "3d", label: "3 Days" },
-  { value: "7d", label: "1 Week" },
-  { value: "30d", label: "1 Month" },
-];
+// recharts is the heaviest thing on this page and the charts sit below the
+// fold: split into their own chunk, fetched after the live panels render.
+const PcsCharts = dynamic(() => import("@/components/pcs/PcsCharts"), {
+  ssr: false,
+  loading: () => (
+    <Card title="Trends">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+        {[0, 1].map((index) => (
+          <div key={index} className="h-[260px] animate-pulse rounded-lg bg-slate-100" />
+        ))}
+      </div>
+    </Card>
+  ),
+});
 
-// The PCS logger publishes every STINTERVAL minutes (at least 1), far denser
-// than the inverters' 15. Thinning per range keeps every chart near 700
-// points: enough to show a ramp, few enough that 15-second polling does not
-// pull megabytes. Nothing is deleted - `interval` only picks one reading per
-// slot on the server.
-const RANGE_QUERY = {
-  "24h": { interval: 2, page_size: 1000 },
-  "3d": { interval: 5, page_size: 1000 },
-  "7d": { interval: 15, page_size: 1000 },
-  "30d": { interval: 60, page_size: 1000 },
-};
-
-// Series lists are module constants so TrendChart's memo does not re-run on
-// every poll. One unit per chart - never two y-axes.
-const CHARTS = [
-  {
-    title: "Active power (kW) · + discharge, − charge",
-    unit: "kW",
-    digits: 1,
-    series: [
-      { key: "POW", label: "Total" },
-      { key: "POWR", label: "R" },
-      { key: "POWY", label: "Y" },
-      { key: "POWB", label: "B" },
-    ],
-  },
-  {
-    title: "Line voltage (V)",
-    unit: "V",
-    digits: 1,
-    series: [
-      { key: "VRY", label: "RY" },
-      { key: "VYB", label: "YB" },
-      { key: "VBR", label: "BR" },
-    ],
-  },
-  {
-    title: "Phase current (A)",
-    unit: "A",
-    digits: 1,
-    series: [
-      { key: "IR", label: "R" },
-      { key: "IY", label: "Y" },
-      { key: "IB", label: "B" },
-    ],
-  },
-  {
-    title: "Battery & DC bus voltage (V)",
-    unit: "V",
-    digits: 1,
-    series: [
-      { key: "VBAT", label: "Battery" },
-      { key: "VBUS", label: "Bus" },
-      { key: "VBUSP", label: "Bus +" },
-      { key: "VBUSN", label: "Bus −" },
-    ],
-  },
-  {
-    title: "Battery & DC current (A)",
-    unit: "A",
-    digits: 1,
-    series: [
-      { key: "IBAT", label: "Battery" },
-      { key: "IDC", label: "Total DC" },
-    ],
-  },
-  {
-    title: "Temperatures (°C)",
-    unit: "°C",
-    digits: 1,
-    series: [
-      { key: "TIGBT", label: "IGBT" },
-      { key: "TAMB", label: "Ambient" },
-      { key: "TIND", label: "Inductor" },
-    ],
-  },
-  {
-    title: "Grid frequency (Hz)",
-    unit: "Hz",
-    digits: 2,
-    series: [{ key: "FRQ", label: "Frequency" }],
-  },
-  {
-    title: "Insulation resistance (kΩ)",
-    unit: "kΩ",
-    digits: 0,
-    series: [
-      { key: "INSRX", label: "Rx" },
-      { key: "INSRY", label: "Ry" },
-    ],
-  },
-];
+/** A clock that ticks every `ms`, so the status and "received … ago" age between polls too. */
+function useNow(ms) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), ms);
+    return () => clearInterval(id);
+  }, [ms]);
+  return now;
+}
 
 const num = (value, digits) => formatNumber(toNumber(value), digits);
 
@@ -155,34 +82,16 @@ function PcsDetail() {
   const searchParams = useSearchParams();
   const { connected, lastMessageAt, openNav } = useShell();
 
-  const [range, setRange] = useState("24h");
   const [chosenPcsId, setChosenPcsId] = useState(() => toNumber(searchParams.get("pcs")));
-  const rangeQuery = RANGE_QUERY[range];
+  const now = useNow(15000);
 
   // Two calls with different costs. The units call (unscoped, one-row page)
   // is the source of the unit list, so the selector never loses a unit, and it
-  // stays live. The series call is always scoped to the chosen unit - on a
-  // multi-PCS logger an unscoped series would download every unit's rows only
-  // to throw all but one away - and refreshes only for the 24 h range.
+  // stays live. The series call lives in PcsCharts, scoped to the chosen unit.
   const base = usePcsUnits(deviceId);
   const units = useMemo(() => base.data?.units ?? [], [base.data]);
   const active = units.find((unit) => unit.pcs_id === chosenPcsId) ?? units[0] ?? null;
   const multi = units.length > 1;
-
-  const seriesSource = usePcsSeries(
-    deviceId,
-    { range, ...rangeQuery, pcs_id: active?.pcs_id },
-    { enabled: active?.pcs_id != null }
-  );
-
-  const series = useMemo(() => {
-    const rows = seriesSource.data?.series ?? [];
-    return rows
-      // Belt and braces: drop other units' rows even if the backend ignored
-      // pcs_id, or two units would zigzag on one line.
-      .filter((row) => active == null || row.pcs_id == null || row.pcs_id === active.pcs_id)
-      .map(flattenReading);
-  }, [seriesSource.data, active]);
 
   const deviceQuery = useQuery({
     queryKey: queryKeys.devices.detail(deviceId),
@@ -237,9 +146,16 @@ function PcsDetail() {
 
   const latest = active.latest ?? null;
   const v = latest?.values ?? {};
-  const conn = pcsConnectionStatus({ ...active, pcs_link: active.status?.pcs_link ?? null });
+  // Logger-wide: the backend keeps the status message on PCS 1 only, so PCS 2
+  // and up read the link, error and heartbeat from there.
+  const loggerStatus = loggerStatusOf(units, active);
+  const status = loggerStatus.status;
+  const pcsError = pcsErrorOf(status);
+  const conn = pcsConnectionStatus(active, { link: status?.pcs_link ?? null, device, now });
+  const arrivedAt = active.last_received_at !== undefined ? active.last_received_at : active.last_reading_at;
 
   const power = powerDirection(v.POW);
+  const battery = powerDirection(v.IBAT);
   const derating = isDerating(v.DERATEFLAG);
   const igbtHint =
     toNumber(v.DERATEFLAG) == null
@@ -280,9 +196,14 @@ function PcsDetail() {
               </select>
             )}
             <StatusBadge status={conn.status} title={conn.reason} />
-            <PcsStateChip ist={v.IST} state={v.STATE ?? active.status?.pcs_state} />
-            <span className="text-xs text-slate-500" title={formatDateTime(active.last_reading_at)}>
-              Last reading {formatLastSeen(active.last_reading_at)}
+            <PcsStateChip ist={v.IST} state={v.STATE ?? status?.pcs_state} />
+            {/* Aged from SERVER arrival, not the logger's clock (which can
+                run hours off); the logger's timestamp is in the tooltip. */}
+            <span
+              className="text-xs text-slate-500"
+              title={`Received ${formatDateTime(arrivedAt)} · logger clock ${formatDateTime(active.last_reading_at)}`}
+            >
+              {arrivedAt ? `Last reading received ${formatLastSeen(arrivedAt)}` : "No reading received yet"}
             </span>
             <Link
               href={`/devices/${deviceId}`}
@@ -298,7 +219,8 @@ function PcsDetail() {
           <p className={`mt-3 text-xs font-semibold ${conn.status === "stale" ? "text-amber-700" : "text-red-700"}`}>
             {conn.reason}
             {conn.status === "stale" ? " — check the Ethernet / RS485 link from the logger to the PCS." : "."}
-            {latest ? " Values below are from the last reading received." : ""}
+            {pcsError ? ` PCS error: ${pcsError}.` : ""}
+            {latest ? ` Values below are from the last reading received (logger clock ${formatDateTime(latest.timestamp)}).` : ""}
           </p>
         )}
       </section>
@@ -324,8 +246,8 @@ function PcsDetail() {
           label="Battery"
           icon={BatteryCharging}
           accent="indigo"
-          value={hasBattery ? `${num(v.VBAT, 1)} V · ${num(v.IBAT, 1)} A` : "—"}
-          hint={`DC power ${fmtValue(v.DCKW, "kW")}`}
+          value={hasBattery ? `${num(v.VBAT, 1)} V · ${battery.abs == null ? "—" : num(battery.abs, 1)} A` : "—"}
+          hint={`${battery.word ? `${battery.word} · ` : ""}DC power ${formatPowerFlow(v.DCKW)}`}
         />
         <KpiCard
           label="IGBT temperature"
@@ -346,7 +268,7 @@ function PcsDetail() {
       </div>
 
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
-        <PcsStatusCard unit={active} />
+        <PcsStatusCard unit={active} status={loggerStatus.status} statusAt={loggerStatus.at} />
         <PcsDeviceDetails unit={active} />
       </div>
 
@@ -354,32 +276,7 @@ function PcsDetail() {
 
       <PcsFaultsPanel deviceId={deviceId} pcsId={active.pcs_id} />
 
-      <Card
-        title="Trends"
-        subtitle={`${pcsUnitLabel(active)} · one reading per ${rangeQuery.interval} min · ${series.length} point(s)`}
-        actions={<SegmentedControl options={RANGES} value={range} onChange={setRange} size="sm" />}
-      >
-        {seriesSource.isLoading ? (
-          <LoadingBlock label="Loading history…" />
-        ) : seriesSource.isError ? (
-          <ErrorState error={seriesSource.error} onRetry={seriesSource.refetch} />
-        ) : (
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-            {CHARTS.map((chart) => (
-              <div key={chart.title}>
-                <p className="hud-label mb-2">{chart.title}</p>
-                <TrendChart
-                  readings={series}
-                  series={chart.series}
-                  unit={chart.unit}
-                  digits={chart.digits}
-                  emptyHint="No PCS readings with these values in this range."
-                />
-              </div>
-            ))}
-          </div>
-        )}
-      </Card>
+      <PcsCharts deviceId={deviceId} pcsId={active.pcs_id} unitLabel={pcsUnitLabel(active)} />
 
       <PcsCommandsPanel deviceId={deviceId} pcsId={active.pcs_id} />
     </>

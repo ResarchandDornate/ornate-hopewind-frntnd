@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { memo, useMemo, useState } from "react";
 
 import TrendChart from "@/components/charts/TrendChart";
 import { Card, ErrorState, LoadingBlock, SegmentedControl } from "@/components/ui";
@@ -126,7 +126,7 @@ const CHARTS = [
  * rows only to throw all but one away - and refreshes only for the 24 h range
  * (see usePcsSeries).
  */
-export default function PcsCharts({ deviceId, pcsId, unitLabel }) {
+function PcsCharts({ deviceId, pcsId, unitLabel }) {
   const [range, setRange] = useState("24h");
   const rangeQuery = RANGE_QUERY[range];
 
@@ -177,3 +177,7 @@ export default function PcsCharts({ deviceId, pcsId, unitLabel }) {
     </Card>
   );
 }
+
+// memo: the detail page re-renders on every units poll and clock tick, and
+// none of that changes these props - so the nine charts are left alone.
+export default memo(PcsCharts);
