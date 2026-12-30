@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 
+import HealthNotifier from "@/components/HealthNotifier";
 import ShellContext from "@/components/ShellContext";
 import Sidebar from "@/components/Sidebar";
 import useDeviceSocket from "@/hooks/useDeviceSocket";
@@ -58,6 +59,10 @@ export default function DashboardLayout({ children }) {
 
   return (
     <ShellContext.Provider value={shell}>
+      {/* Connection-health pop-ups (device offline / MQTT / server). Mounted
+          once, inside the shell so it can read the socket state, and only
+          after the auth check so it never polls without a token. */}
+      <HealthNotifier />
       <div className="flex min-h-[calc(100vh/var(--app-zoom,1))]">
         <div className="sticky top-0 hidden h-[calc(100vh/var(--app-zoom,1))] md:block">
           <Sidebar collapsed={navCollapsed} onToggle={toggleNav} />

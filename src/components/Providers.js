@@ -44,5 +44,8 @@ export default function Providers({ children }) {
  */
 function ThemedToaster() {
   const { theme } = useTheme();
-  return <Toaster position="top-center" theme={theme} richColors closeButton />;
+  // visibleToasts: sonner's default of 3 would hide the 4th+ toast entirely,
+  // and HealthNotifier can show the server toast, pipeline toasts, 3 device
+  // toasts and a "+N more" summary at once. Other pages rarely have >3 open.
+  return <Toaster position="top-center" theme={theme} richColors closeButton visibleToasts={6} />;
 }

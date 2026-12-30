@@ -129,7 +129,17 @@ const enforceSuccessFlag = (data) => {
   return data;
 };
 
+// Wrapper that keeps the HTTP status on the Error callers receive (undefined
+// when no response arrived). Purely additive: nothing read `status` before, and
+// the health poller needs it to tell a 5xx (server broken) from a 401/404.
 const buildErrorFromResponse = (error) => {
+  const built = buildErrorMessage(error);
+  const status = error?.response?.status;
+  if (status !== undefined && built.status === undefined) built.status = status;
+  return built;
+};
+
+const buildErrorMessage = (error) => {
   // A connectivity failure is already being reported by the popup, so callers
   // need to recognise it and stay quiet rather than adding a second, vaguer
   // message of their own. The flag has to be re-attached because this function

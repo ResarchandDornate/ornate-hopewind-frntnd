@@ -144,6 +144,11 @@ export const fetchMqttHealth = () => getData("/devices/mqtt/health/");
 
 export const fetchDbHealth = () => getData("/devices/health/db/");
 
+// Connection health for the pop-up notifier (pipeline: MQTT worker / broker /
+// HiveMQ bridge / internet, plus one entry per device). Polled every 3 s per
+// open tab by useSystemHealth, so the backend keeps it cheap (2 s cache).
+export const getHealth = () => getData("/devices/health/");
+
 export const fetchMe = () => getData("/auth/me/");
 
 export const fetchManufacturers = () => getList("/devices/manufacturers/");

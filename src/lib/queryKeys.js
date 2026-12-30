@@ -58,5 +58,8 @@ export const queryKeys = {
   userSummary: ["aggregates", "user-summary"],
   userTotal: ["aggregates", "user-total"],
   mqttHealth: ["mqtt", "health"],
+  // Connection-health pop-ups (HealthNotifier). Own root so no socket-driven
+  // invalidation of ["devices"] doubles its 3 s poll.
+  health: ["system-health"],
   me: ["me"],
 };
